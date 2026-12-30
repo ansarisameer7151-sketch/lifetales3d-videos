@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>The Kohinoor Diamond — 2D Documentary Renderer</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #0c0e14; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: auto; max-height: 100vh; margin: 0 auto; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1280" height="720"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    const W = 1280;
+    const H = 720;
+    const INK = '#16110e';
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    let project = { title: 'The Kohinoor Diamond', channel: 'LifeTales3D', handle: '@LifeTales3D-v6n', scenes: [] };
+    let logoImg = null;
+    let logoReady = false;
+
+    const particles = Array.from({ length: 80 }, (_, i) => ({
+      x: ((i * 73.13) % 100) / 100,
+      y: ((i * 41.77) % 100) / 100,
+      r: 1.6 + (i % 5) * 0.9,
+      speed: 0.04 + (i % 8) * 0.014,
+      phase: i * 1.27
+    }));
+
+    function fillStroke(c, fill, stroke = INK, lw = 3.6) {
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke && lw > 0) {
+        c.strokeStyle = stroke;
+        c.lineWidth = lw;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.stroke();
+      }
+    }
+
+    function roundRect(c, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      c.beginPath();
+      c.moveTo(x + rr, y);
+      c.lineTo(x + w - rr, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + rr);
+      c.lineTo(x + w, y + h - rr);
+      c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      c.lineTo(x + rr, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - rr);
+      c.lineTo(x, y + rr);
+      c.quadraticCurveTo(x, y, x + rr, y);
+      c.closePath();
+    }
+
+    function drawSparkleStar(c, x, y, r, color = '#ffffff', rot = 0) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(rot);
+      c.fillStyle = color;
+      c.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? r : r * 0.28;
+        if (i === 0) c.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else c.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+
+    function drawDiamond(c, x, y, size, globalT, glow = true) {
+      c.save();
+      c.translate(x, y);
+      if (glow) {
+        const pulse = 1 + Math.sin(globalT * 4) * 0.14;
+        const gr = c.createRadialGradient(0, 0, size * 0.1, 0, 0, size * 2.1 * pulse);
+        gr.addColorStop(0, 'rgba(220, 248, 255, 0.72)');
+        gr.addColorStop(0.45, 'rgba(147, 219, 255, 0.28)');
+        gr.addColorStop(1, 'rgba(147, 219, 255, 0)');
+        c.fillStyle = gr;
+        c.beginPath(); c.arc(0, 0, size * 2.1 * pulse, 0, Math.PI * 2); c.fill();
+      }
+      // Subtle floating motion
+      c.translate(0, Math.sin(globalT * 2.4) * (size * 0.04));
+
+      // Outer faceted diamond silhouette
+      c.beginPath();
+      c.moveTo(-size * 0.56, -size * 0.42);
+      c.lineTo(size * 0.56, -size * 0.42);
+      c.lineTo(size * 0.92, 0);
+      c.lineTo(0, size * 0.95);
+      c.lineTo(-size * 0.92, 0);
+      c.closePath();
+      fillStroke(c, '#d8f3ff', '#1e3a5f', Math.max(2.2, size * 0.05));
+
+      // Crown facets
+      c.beginPath();
+      c.moveTo(-size * 0.56, -size * 0.42); c.lineTo(size * 0.56, -size * 0.42);
+      c.lineTo(size * 0.42, 0); c.lineTo(-size * 0.42, 0); c.closePath();
+      fillStroke(c, '#f4fbff', '#3b82f6', Math.max(1.5, size * 0.025));
+
+      // Left / right side facets
+      c.beginPath();
+      c.moveTo(-size * 0.92, 0); c.lineTo(-size * 0.42, 0); c.lineTo(0, size * 0.95); c.closePath();
+      fillStroke(c, '#93d5f8', '#3b82f6', Math.max(1.3, size * 0.022));
+
+      c.beginPath();
+      c.moveTo(size * 0.92, 0); c.lineTo(size * 0.42, 0); c.lineTo(0, size * 0.95); c.closePath();
+      fillStroke(c, '#bae6fd', '#3b82f6', Math.max(1.3, size * 0.022));
+
+      // Center pavilion facet
+      c.beginPath();
+      c.moveTo(-size * 0.42, 0); c.lineTo(size * 0.42, 0); c.lineTo(0, size * 0.95); c.closePath();
+      fillStroke(c, '#ffffff', '#60a5fa', Math.max(1.3, size * 0.022));
+
+      // Shimmer gleam sweep
+      const gleam = Math.abs(Math.sin(globalT * 2.1));
+      if (gleam > 0.55) {
+        drawSparkleStar(c, -size * 0.36, -size * 0.28, size * 0.36 * gleam, '#ffffff', globalT * 0.9);
+      }
+      drawSparkleStar(c, size * 0.55, -size * 0.14, size * 0.22 * (0.6 + 0.4 * Math.cos(globalT * 3)), '#fef08a', -globalT * 1.1);
+      c.restore();
+    }
+
+    function drawFlame(c, cx, baseY, w, h) {
+      c.beginPath();
+      c.moveTo(cx - w / 2, baseY);
+      c.quadraticCurveTo(cx - w * 0.56, baseY - h * 0.55, cx, baseY - h);
+      c.quadraticCurveTo(cx + w * 0.56, baseY - h * 0.55, cx + w / 2, baseY);
+      c.closePath();
+      c.fillStyle = '#f97316'; c.fill();
+      c.beginPath();
+      c.moveTo(cx - w * 0.26, baseY);
+      c.quadraticCurveTo(cx - w * 0.26, baseY - h * 0.45, cx, baseY - h * 0.68);
+      c.quadraticCurveTo(cx + w * 0.26, baseY - h * 0.45, cx + w * 0.26, baseY);
+      c.closePath();
+      c.fillStyle = '#fde047'; c.fill();
+    }
+
+    function drawDome(c, cx, baseY, rx, ry, bodyCol, finialCol = '#f0c237') {
+      c.beginPath();
+      c.moveTo(cx - rx, baseY);
+      c.quadraticCurveTo(cx - rx * 1.05, baseY - ry * 0.72, cx, baseY - ry);
+      c.quadraticCurveTo(cx + rx * 1.05, baseY - ry * 0.72, cx + rx, baseY);
+      c.closePath();
+      fillStroke(c, bodyCol, INK, 3.2);
+      c.strokeStyle = INK; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(cx, baseY - ry); c.lineTo(cx, baseY - ry - 26); c.stroke();
+      c.beginPath(); c.arc(cx, baseY - ry - 28, 5, 0, Math.PI * 2); fillStroke(c, finialCol, INK, 2);
+    }
+
+    function drawMughalArch(c, x, y, w, h, fill) {
+      c.beginPath();
+      c.moveTo(x, y + h);
+      c.lineTo(x, y + h * 0.36);
+      c.quadraticCurveTo(x, y + h * 0.14, x + w * 0.28, y + h * 0.14);
+      c.quadraticCurveTo(x + w * 0.44, y + h * 0.08, x + w * 0.5, y);
+      c.quadraticCurveTo(x + w * 0.56, y + h * 0.08, x + w * 0.72, y + h * 0.14);
+      c.quadraticCurveTo(x + w, y + h * 0.14, x + w, y + h * 0.36);
+      c.lineTo(x + w, y + h);
+      c.closePath();
+      fillStroke(c, fill, INK, 3.6);
+    }
+
+    function drawBritishCrown(c, cx, cy, scale, globalT) {
+      c.save();
+      c.translate(cx, cy);
+      c.scale(scale, scale);
+      // Purple velvet cap
+      c.beginPath();
+      c.ellipse(0, -16, 62, 42, 0, Math.PI, 0, false);
+      fillStroke(c, '#581c87', INK, 3.5);
+      // Gold arches
+      c.strokeStyle = '#facc15'; c.lineWidth = 10;
+      c.beginPath(); c.moveTo(-64, 0); c.quadraticCurveTo(0, -96, 64, 0); c.stroke();
+      c.strokeStyle = INK; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(-68, 0); c.quadraticCurveTo(0, -104, 68, 0); c.stroke();
+      // Gold orb & cross at top
+      c.beginPath(); c.arc(0, -56, 11, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2.5);
+      c.fillStyle = '#facc15'; c.strokeStyle = INK; c.lineWidth = 2.5;
+      c.fillRect(-3.5, -80, 7, 18); c.strokeRect(-3.5, -80, 7, 18);
+      c.fillRect(-9, -74, 18, 6); c.strokeRect(-9, -74, 18, 6);
+      // Ermine base band
+      roundRect(c, -70, -8, 140, 22, 8);
+      fillStroke(c, '#f8fafc', INK, 3.2);
+      // Gold band above ermine
+      roundRect(c, -66, -24, 132, 18, 6);
+      fillStroke(c, '#eab308', INK, 3);
+      // Side gems
+      [-40, 40].forEach((gx, idx) => {
+        c.beginPath(); c.arc(gx, -15, 6, 0, Math.PI * 2);
+        fillStroke(c, idx === 0 ? '#dc2626' : '#2563eb', INK, 2);
+      });
+      // Center Kohinoor!
+      drawDiamond(c, 0, -15, 18, globalT, true);
+      c.restore();
+    }
+
+    // =========================================================================
+    // 13 DISTINCT 2D CARTOON HISTORICAL CHARACTERS
+    // =========================================================================
+    function drawCharacter(c, type, emotion, pose, x, y, scale, globalT, localT) {
+      if (!type || type === 'none') return;
+      c.save();
+
+      let ox = 0;
+      let oy = Math.sin(globalT * 2.9 + x * 0.01) * 3.2;
+      let rot = 0;
+      let alpha = 1;
+
+      if (pose === 'defeated') {
+        const sl = Math.min(1, localT * 0.25);
+        ox = sl * 80; oy += sl * 14; rot = sl * 0.14; alpha = Math.max(0.45, 1 - sl * 0.45);
+      } else if (pose === 'marching') {
+        oy = Math.abs(Math.sin(globalT * 6.5)) * -7;
+        rot = Math.sin(globalT * 6.5) * 0.025;
+      } else if (pose === 'cheer') {
+        oy = -Math.abs(Math.sin(globalT * 5.2)) * 11;
+      } else if (pose === 'bow') {
+        rot = 0.12; oy += 6;
+      }
+
+      if (type === 'duleep_singh') scale *= 0.86;
+
+      c.globalAlpha = alpha;
+      c.translate(x + ox, y + oy);
+      c.rotate(rot);
+      c.scale(scale, scale);
+
+      if (pose !== 'sitting_throne') {
+        c.fillStyle = 'rgba(0,0,0,0.22)';
+        c.beginPath(); c.ellipse(0, 118, 44, 11, 0, 0, Math.PI * 2); c.fill();
+      }
+
+      const pals = {
+        mughal_king: { robe: '#0f6a5f', trim: '#e8b525', pants: '#f4efe2', boot: '#6b341c', skin: '#dca87c', hair: '#1c1917', hat: '#f8f4e6' },
+        indian_king: { robe: '#c2410c', trim: '#facc15', pants: '#f7efd8', boot: '#7c2d12', skin: '#d69f74', hair: '#1c1917', hat: '#b91c1c' },
+        nader_shah: { robe: '#881337', trim: '#facc15', pants: '#2d2226', boot: '#1f1618', skin: '#e6b78f', hair: '#1f1814', hat: '#9f1239' },
+        ahmad_shah: { robe: '#78350f', trim: '#eab308', pants: '#f4efe2', boot: '#2b1b12', skin: '#e0ae84', hair: '#271e19', hat: '#1e293b' },
+        ranjit_singh: { robe: '#1d4ed8', trim: '#facc15', pants: '#f4efe2', boot: '#451a03', skin: '#dda97e', hair: '#e5e7eb', hat: '#f59e0b' },
+        duleep_singh: { robe: '#be123c', trim: '#facc15', pants: '#f4efe2', boot: '#451a03', skin: '#e3b289', hair: '#1f1814', hat: '#fef08a' },
+        sikh_soldier: { robe: '#1e3a5f', trim: '#f97316', pants: '#e7dfd0', boot: '#3b2416', skin: '#d9a479', hair: '#1f1814', hat: '#ea580c' },
+        british_officer: { robe: '#b91c1c', trim: '#f8fafc', pants: '#f8fafc', boot: '#1c1917', skin: '#f2c6a0', hair: '#4a3525', hat: '#1c1917' },
+        british_guard: { robe: '#dc2626', trim: '#facc15', pants: '#1e293b', boot: '#111827', skin: '#f3c8a4', hair: '#4a3525', hat: '#111827' },
+        miner: { robe: '#d6c5a3', trim: '#92400e', pants: '#9ca3af', boot: '#5c3c24', skin: '#c98e62', hair: '#1c1917', hat: '#f3ede0' },
+        merchant: { robe: '#0e7490', trim: '#f59e0b', pants: '#f4efe2', boot: '#5c3c24', skin: '#deaa80', hair: '#271e19', hat: '#fef3c7' },
+        jeweler: { robe: '#334155', trim: '#e2e8f0', pants: '#1e293b', boot: '#111827', skin: '#f2c7a2', hair: '#6b7280', hat: '#1e293b' },
+        visitor: { robe: '#2563eb', trim: '#dbeafe', pants: '#1e293b', boot: '#374151', skin: '#dfb089', hair: '#292524', hat: '#1e293b' }
+      };
+      const pal = pals[type] || pals.mughal_king;
+
+      // Legs
+      if (pose !== 'sitting_throne') {
+        const sw = pose === 'marching' ? Math.sin(globalT * 6.5) * 12 : 0;
+        roundRect(c, -21, 56, 16, 48 + sw * 0.2, 6); fillStroke(c, pal.pants, INK, 3.4);
+        roundRect(c, 5, 56, 16, 48 - sw * 0.2, 6); fillStroke(c, pal.pants, INK, 3.4);
+        roundRect(c, -25, 97 + sw * 0.2, 23, 18, 5); fillStroke(c, pal.boot, INK, 3.4);
+        roundRect(c, 2, 97 - sw * 0.2, 23, 18, 5); fillStroke(c, pal.boot, INK, 3.4);
+      }
+
+      // Rounded-shoulder torso / royal robe
+      c.beginPath();
+      c.moveTo(-34, -44);
+      c.quadraticCurveTo(-48, -44, -48, -26);
+      c.lineTo(-52, 74);
+      c.lineTo(52, 74);
+      c.lineTo(48, -26);
+      c.quadraticCurveTo(48, -44, 34, -44);
+      c.closePath();
+      fillStroke(c, pal.robe, INK, 3.8);
+
+      // Center trim / sash / uniform detail
+      if (type === 'british_officer' || type === 'british_guard') {
+        c.strokeStyle = '#ffffff'; c.lineWidth = 10;
+        c.beginPath(); c.moveTo(-36, -38); c.lineTo(36, 52); c.moveTo(36, -38); c.lineTo(-36, 52); c.stroke();
+        c.beginPath(); c.arc(0, 8, 9, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2.5);
+        c.beginPath(); c.ellipse(-38, -38, 14, 8, -0.15, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2.5);
+        c.beginPath(); c.ellipse(38, -38, 14, 8, 0.15, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2.5);
+      } else if (type === 'jeweler') {
+        roundRect(c, -28, -4, 56, 76, 6); fillStroke(c, '#78350f', INK, 3);
+      } else if (type === 'visitor') {
+        c.fillStyle = '#e0f2fe'; c.strokeStyle = INK; c.lineWidth = 2.6;
+        c.fillRect(-10, -42, 20, 114); c.strokeRect(-10, -42, 20, 114);
+      } else {
+        c.fillStyle = pal.trim; c.strokeStyle = INK; c.lineWidth = 3;
+        c.fillRect(-12, -43, 24, 115); c.strokeRect(-12, -43, 24, 115);
+        c.fillRect(-51, 61, 102, 13); c.strokeRect(-51, 61, 102, 13);
+        // Pearl necklace for royalty
+        if (['mughal_king', 'indian_king', 'ranjit_singh', 'duleep_singh'].includes(type)) {
+          c.strokeStyle = '#fef9c3'; c.lineWidth = 5;
+          c.beginPath(); c.arc(0, -36, 20, 0.2, Math.PI - 0.2); c.stroke();
+        }
+      }
+
+      // Arms drawn in front of torso
+      let lAng = 0.24, rAng = -0.24;
+      if (pose === 'hold_gem') { lAng = 0.45; rAng = -0.95; }
+      else if (pose === 'commanding') { lAng = 0.22; rAng = -1.05 + Math.sin(globalT * 3) * 0.08; }
+      else if (pose === 'talking') { lAng = 0.22; rAng = -0.45 + Math.sin(globalT * 9) * 0.26; }
+      else if (pose === 'reach') { lAng = 0.18; rAng = -1.35 + Math.sin(globalT * 4) * 0.08; }
+      else if (pose === 'point') { lAng = 0.2; rAng = -1.25; }
+      else if (pose === 'cheer') { lAng = 2.35 + Math.sin(globalT * 8) * 0.15; rAng = -2.35 - Math.sin(globalT * 8) * 0.15; }
+      else if (pose === 'surrender') { lAng = 2.55; rAng = -2.55; }
+      else if (pose === 'bow') { lAng = -0.5; rAng = 0.5; }
+      else if (pose === 'mine') { lAng = -0.4; rAng = -1.2 + Math.sin(globalT * 6) * 0.7; }
+      else if (pose === 'guard') { lAng = 0.2; rAng = -0.1; }
+
+      // Left arm
+      c.save();
+      c.translate(-40, -28); c.rotate(lAng);
+      roundRect(c, -10, -4, 20, 56, 9); fillStroke(c, pal.robe, INK, 3.4);
+      c.beginPath(); c.arc(0, 54, 10, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.1);
+      c.restore();
+
+      // Right arm + props
+      c.save();
+      c.translate(40, -28); c.rotate(rAng);
+      roundRect(c, -10, -4, 20, 56, 9); fillStroke(c, pal.robe, INK, 3.4);
+      c.beginPath(); c.arc(0, 54, 10, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.1);
+
+      if (pose === 'hold_gem') {
+        c.save(); c.translate(0, 62); c.rotate(-rAng);
+        drawDiamond(c, 0, -14, 18, globalT, true);
+        c.restore();
+      } else if (pose === 'mine') {
+        c.save(); c.translate(0, 54);
+        c.strokeStyle = '#6b4226'; c.lineWidth = 6;
+        c.beginPath(); c.moveTo(0, 12); c.lineTo(0, -48); c.stroke();
+        c.strokeStyle = '#9ca3af'; c.lineWidth = 7;
+        c.beginPath(); c.moveTo(-26, -38); c.quadraticCurveTo(0, -56, 26, -38); c.stroke();
+        c.restore();
+      } else if (pose === 'guard') {
+        c.strokeStyle = '#5c3c24'; c.lineWidth = 6;
+        c.beginPath(); c.moveTo(0, 54); c.lineTo(0, -90); c.stroke();
+        c.beginPath(); c.moveTo(0, -112); c.lineTo(9, -88); c.lineTo(-9, -88); c.closePath();
+        fillStroke(c, '#cbd5e1', INK, 2.5);
+      } else if (pose === 'commanding' && ['nader_shah', 'ranjit_singh', 'british_officer', 'mughal_king'].includes(type)) {
+        c.save(); c.translate(2, 54); c.rotate(0.5);
+        roundRect(c, -4, -62, 8, 58, 3); fillStroke(c, '#e2e8f0', INK, 2.5);
+        roundRect(c, -12, -6, 24, 8, 3); fillStroke(c, '#e8b525', INK, 2.4);
+        c.restore();
+      }
+      c.restore();
+
+      // Ears & Head
+      c.beginPath(); c.arc(-47, -94, 9.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.2);
+      c.beginPath(); c.arc(47, -94, 9.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.2);
+      c.beginPath(); c.ellipse(0, -98, 46, 44, 0, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.8);
+
+      // Hair / Beards
+      if (['mughal_king', 'nader_shah', 'ahmad_shah', 'ranjit_singh'].includes(type)) {
+        const bCol = type === 'ranjit_singh' ? '#e5e7eb' : pal.hair;
+        c.beginPath();
+        c.moveTo(-42, -84);
+        c.quadraticCurveTo(-30, -40, 0, -34);
+        c.quadraticCurveTo(30, -40, 42, -84);
+        c.quadraticCurveTo(30, -64, 0, -60);
+        c.quadraticCurveTo(-30, -64, -42, -84);
+        c.closePath();
+        fillStroke(c, bCol, INK, 3.2);
+        // Mustache
+        c.strokeStyle = bCol; c.lineWidth = 4.5; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(-18, -76); c.quadraticCurveTo(-6, -83, 0, -78); c.quadraticCurveTo(6, -83, 18, -76); c.stroke();
+      } else if (type === 'indian_king') {
+        c.strokeStyle = pal.hair; c.lineWidth = 4.5; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(-18, -76); c.quadraticCurveTo(0, -86, 18, -76); c.stroke();
+      }
+
+      // Distinctive Headgear
+      if (['mughal_king', 'indian_king', 'ahmad_shah', 'ranjit_singh', 'duleep_singh', 'sikh_soldier', 'merchant'].includes(type)) {
+        c.beginPath(); c.ellipse(0, -132, 54, 28, 0, 0, Math.PI * 2); fillStroke(c, pal.hat, INK, 3.6);
+        c.strokeStyle = '#facc15'; c.lineWidth = 3.5;
+        c.beginPath(); c.moveTo(-46, -122); c.quadraticCurveTo(0, -156, 46, -122); c.stroke();
+        if (['mughal_king', 'indian_king', 'ranjit_singh', 'duleep_singh', 'ahmad_shah'].includes(type)) {
+          // Royal jewel + kalgi feather plume!
+          c.beginPath(); c.moveTo(0, -148); c.quadraticCurveTo(18, -184, 4, -198); c.quadraticCurveTo(-10, -176, 0, -148);
+          fillStroke(c, type === 'ranjit_singh' ? '#fef9c3' : '#e11d48', INK, 2.5);
+          c.beginPath(); c.arc(0, -140, 8.5, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2.4);
+        }
+      } else if (type === 'nader_shah') {
+        // Iconic 4-pointed Persian Afsharid cap (Kulah)!
+        c.beginPath();
+        c.moveTo(-42, -124); c.lineTo(-46, -170); c.lineTo(-16, -158);
+        c.lineTo(0, -184); c.lineTo(18, -158); c.lineTo(46, -170); c.lineTo(42, -124);
+        c.closePath();
+        fillStroke(c, '#9f1239', INK, 3.6);
+        c.beginPath(); c.ellipse(0, -122, 46, 11, 0, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 3);
+      } else if (type === 'british_officer') {
+        roundRect(c, -40, -174, 80, 54, 10); fillStroke(c, '#1c1917', INK, 3.5);
+        c.beginPath(); c.ellipse(0, -122, 48, 8, 0, 0, Math.PI * 2); fillStroke(c, '#1c1917', INK, 3);
+        c.beginPath(); c.arc(0, -146, 9, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2.2);
+      } else if (type === 'british_guard') {
+        // Tall iconic fluffy black bearskin!
+        roundRect(c, -44, -198, 88, 86, 36); fillStroke(c, '#111827', INK, 3.8);
+      } else if (type === 'miner') {
+        // Headband cloth
+        roundRect(c, -46, -132, 92, 16, 8); fillStroke(c, '#f5f0e1', INK, 3);
+      } else {
+        // Neat short hair for jeweler / visitor
+        c.beginPath(); c.arc(0, -110, 46, Math.PI, 0, false); c.closePath(); fillStroke(c, pal.hair, INK, 3.2);
+      }
+
+      // Eyes (blinking)
+      const blink = Math.sin(globalT * 2.1 + x * 0.04) > 0.965;
+      if (blink) {
+        c.strokeStyle = INK; c.lineWidth = 3.2;
+        c.beginPath(); c.moveTo(-22, -98); c.lineTo(-8, -98); c.moveTo(8, -98); c.lineTo(22, -98); c.stroke();
+      } else {
+        const er = emotion === 'shocked' ? 10.5 : 8.8;
+        c.beginPath(); c.arc(-15, -98, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.8);
+        c.beginPath(); c.arc(15, -98, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.8);
+        const ps = Math.sin(globalT * 0.8) * 1.4;
+        c.fillStyle = INK;
+        c.beginPath(); c.arc(-15 + ps, -98, emotion === 'shocked' ? 3 : 4, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(15 + ps, -98, emotion === 'shocked' ? 3 : 4, 0, Math.PI * 2); c.fill();
+      }
+
+      // Glasses for visitor / loupe for jeweler
+      if (type === 'visitor') {
+        c.strokeStyle = '#111827'; c.lineWidth = 2.6;
+        c.beginPath(); c.arc(-15, -98, 12, 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.arc(15, -98, 12, 0, Math.PI * 2); c.stroke();
+        c.beginPath(); c.moveTo(-3, -98); c.lineTo(3, -98); c.stroke();
+      } else if (type === 'jeweler') {
+        c.beginPath(); c.arc(15, -98, 12, 0, Math.PI * 2); fillStroke(c, 'rgba(186,230,253,0.45)', '#facc15', 3.5);
+      }
+
+      // Eyebrows
+      c.strokeStyle = INK; c.lineWidth = 4; c.lineCap = 'round';
+      if (emotion === 'angry' || emotion === 'determined') {
+        c.beginPath(); c.moveTo(-25, -114); c.lineTo(-6, -108); c.moveTo(25, -114); c.lineTo(6, -108); c.stroke();
+      } else if (emotion === 'worried' || emotion === 'sad') {
+        c.beginPath(); c.moveTo(-25, -108); c.lineTo(-6, -116); c.moveTo(25, -108); c.lineTo(6, -116); c.stroke();
+      } else if (emotion === 'shocked') {
+        c.beginPath(); c.moveTo(-25, -119); c.lineTo(-6, -119); c.moveTo(6, -119); c.lineTo(25, -119); c.stroke();
+      } else {
+        c.beginPath(); c.moveTo(-24, -112); c.lineTo(-7, -112); c.moveTo(7, -112); c.lineTo(24, -112); c.stroke();
+      }
+
+      // Mouth (lip sync!)
+      const my = -70;
+      if (pose === 'talking') {
+        const open = 3.5 + Math.abs(Math.sin(globalT * 13)) * 7.5;
+        c.beginPath(); c.ellipse(0, my, 9, open, 0, 0, Math.PI * 2); fillStroke(c, '#591616', INK, 2.6);
+      } else if (emotion === 'shocked') {
+        c.beginPath(); c.ellipse(0, my, 8, 10, 0, 0, Math.PI * 2); fillStroke(c, '#591616', INK, 2.6);
+      } else if (emotion === 'worried' || emotion === 'sad') {
+        c.strokeStyle = INK; c.lineWidth = 3.4;
+        c.beginPath(); c.moveTo(-13, my + 4); c.quadraticCurveTo(0, my - 5, 13, my + 4); c.stroke();
+      } else {
+        c.strokeStyle = INK; c.lineWidth = 3.4;
+        c.beginPath(); c.moveTo(-12, my - 1); c.quadraticCurveTo(0, my + 8, 12, my - 1); c.stroke();
+      }
+
+      c.restore();
+    }
+
+    // =========================================================================
+    // 15 DISTINCT 16:9 2D CARTOON ENVIRONMENTS
+    // =========================================================================
+    function drawDiamondVault(c, t, hasChars) {
+      const g = c.createRadialGradient(W / 2, 290, 40, W / 2, 340, 720);
+      g.addColorStop(0, '#1e3a5f'); g.addColorStop(0.55, '#111827'); g.addColorStop(1, '#07090f');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      // Rotating spotlight rays behind Kohinoor
+      c.save(); c.translate(W / 2, 295); c.rotate(t * 0.12);
+      for (let i = 0; i < 12; i++) {
+        c.rotate(Math.PI / 6);
+        c.fillStyle = i % 2 === 0 ? 'rgba(186,230,253,0.08)' : 'rgba(255,214,10,0.05)';
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(-42, -520); c.lineTo(42, -520); c.closePath(); c.fill();
+      }
+      c.restore();
+      // Velvet pedestal
+      roundRect(c, W / 2 - 120, 430, 240, 175, 10); fillStroke(c, '#7f1d1d', INK, 4.5);
+      roundRect(c, W / 2 - 140, 408, 280, 32, 8); fillStroke(c, '#eab308', INK, 4);
+      // Giant floating Kohinoor diamond!
+      drawDiamond(c, W / 2, hasChars ? 245 : 295, hasChars ? 90 : 125, t, true);
+    }
+
+    function drawJourneyMap(c, mode, t, localT) {
+      const bg = c.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 760);
+      bg.addColorStop(0, '#ecd8b2'); bg.addColorStop(1, '#b58d56');
+      c.fillStyle = bg; c.fillRect(0, 0, W, H);
+
+      c.save();
+      roundRect(c, 58, 52, W - 116, H - 170, 18); fillStroke(c, '#6fa0b8', INK, 5);
+      c.clip();
+
+      // Waves
+      c.strokeStyle = 'rgba(255,255,255,0.22)'; c.lineWidth = 2.5;
+      for (let i = 0; i < 12; i++) {
+        const wy = 90 + i * 44; const sh = Math.sin(t + i) * 14;
+        c.beginPath(); c.moveTo(60 + sh, wy); c.quadraticCurveTo(640 + sh, wy - 10, 1220 + sh, wy); c.stroke();
+      }
+
+      // Stylized Eurasia + India + Europe landmass
+      c.beginPath();
+      c.moveTo(50, 45);
+      c.lineTo(1230, 45);
+      c.lineTo(1230, 360);
+      c.quadraticCurveTo(1060, 370, 960, 440); // SE Asia
+      c.quadraticCurveTo(885, 520, 845, 505); // Southern India tip!
+      c.quadraticCurveTo(800, 420, 755, 345); // West India
+      c.quadraticCurveTo(680, 320, 620, 355); // Persian Gulf
+      c.quadraticCurveTo(500, 375, 420, 310); // Med / Middle East
+      c.quadraticCurveTo(300, 290, 225, 220); // Europe
+      c.quadraticCurveTo(175, 195, 160, 165); // Britain island area
+      c.lineTo(50, 175);
+      c.closePath();
+      fillStroke(c, '#dcc799', INK, 4.5);
+
+      // Britain island
+      c.beginPath(); c.ellipse(228, 176, 26, 38, 0.15, 0, Math.PI * 2); fillStroke(c, '#d8b4fe', INK, 3);
+
+      // Key historical stops!
+      const pts = {
+        golconda: { x: 850, y: 432, name: 'GOLCONDA', dy: 24 },
+        delhi: { x: 828, y: 332, name: 'DELHI', dy: 24 },
+        lahore: { x: 786, y: 274, name: 'LAHORE', dy: -16 },
+        kabul: { x: 704, y: 266, name: 'KABUL', dy: -16 },
+        persia: { x: 598, y: 300, name: 'PERSIA', dy: 24 },
+        london: { x: 228, y: 176, name: 'LONDON', dy: 26 }
+      };
+      const prog = Math.min(1, localT / 3.8);
+
+      const drawSeg = (a, b, p, col) => {
+        if (p <= 0.01) return;
+        const ex = a.x + (b.x - a.x) * p;
+        const ey = a.y + (b.y - a.y) * p;
+        c.save();
+        c.strokeStyle = col; c.lineWidth = 7; c.setLineDash([12, 8]);
+        c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(ex, ey); c.stroke();
+        c.setLineDash([]);
+        const ang = Math.atan2(b.y - a.y, b.x - a.x);
+        c.translate(ex, ey); c.rotate(ang);
+        c.fillStyle = col; c.strokeStyle = INK; c.lineWidth = 2.2;
+        c.beginPath(); c.moveTo(12, 0); c.lineTo(-9, -8); c.lineTo(-9, 8); c.closePath(); c.fill(); c.stroke();
+        c.restore();
+      };
+
+      if (mode === 'golconda') {
+        drawDiamond(c, pts.golconda.x, pts.golconda.y - 34, 22, t, true);
+      } else if (mode === 'persia') {
+        drawSeg(pts.delhi, pts.persia, prog, '#dc2626');
+      } else if (mode === 'afghan') {
+        drawSeg(pts.persia, pts.kabul, prog, '#b45309');
+        drawSeg(pts.kabul, pts.lahore, Math.max(0, (prog - 0.5) * 2), '#1d4ed8');
+      } else {
+        drawSeg(pts.golconda, pts.delhi, Math.min(1, prog * 3), '#059669');
+        drawSeg(pts.delhi, pts.persia, Math.max(0, Math.min(1, (prog - 0.25) * 3)), '#dc2626');
+        drawSeg(pts.persia, pts.kabul, Math.max(0, Math.min(1, (prog - 0.45) * 3)), '#b45309');
+        drawSeg(pts.kabul, pts.lahore, Math.max(0, Math.min(1, (prog - 0.6) * 3)), '#2563eb');
+        drawSeg(pts.lahore, pts.london, Math.max(0, Math.min(1, (prog - 0.72) * 3.5)), '#7c3aed');
+      }
+
+      Object.values(pts).forEach((pt) => {
+        c.beginPath(); c.arc(pt.x, pt.y, 8, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2.6);
+        c.fillStyle = INK; c.font = '900 15px sans-serif'; c.textAlign = 'center';
+        c.fillText(pt.name, pt.x, pt.y + (pt.dy || 24));
+      });
+
+      c.fillStyle = 'rgba(20,48,74,0.52)'; c.font = 'italic 700 26px serif'; c.textAlign = 'center';
+      c.fillText('INDIAN OCEAN', 640, 488);
+      c.restore();
+    }
+
+    function drawGolcondaMine(c, t) {
+      const sky = c.createLinearGradient(0, 0, 0, 440);
+      sky.addColorStop(0, '#c27b3c'); sky.addColorStop(1, '#f4d39c');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 440);
+      // Rocky hillside
+      c.beginPath(); c.moveTo(0, 460); c.lineTo(0, 210); c.lineTo(290, 140); c.lineTo(640, 200); c.lineTo(980, 120); c.lineTo(W, 195); c.lineTo(W, H); c.lineTo(0, H); c.closePath();
+      fillStroke(c, '#7c5c43', INK, 4);
+      // Cave opening
+      c.beginPath(); c.moveTo(460, 505); c.lineTo(460, 315); c.arc(640, 315, 180, Math.PI, 0, false); c.lineTo(820, 505); c.closePath();
+      fillStroke(c, '#1c1512', INK, 4.5);
+      // Shimmering diamond veins inside rock!
+      drawDiamond(c, 580, 300, 18, t, true);
+      drawDiamond(c, 705, 340, 14, t + 1.2, true);
+      drawDiamond(c, 640, 250, 22, t + 2.1, true);
+      // Ground
+      c.beginPath(); c.rect(0, 500, W, 220); fillStroke(c, '#9a714d', INK, 4);
+    }
+
+    function drawGolcondaMarket(c) {
+      const sky = c.createLinearGradient(0, 0, 0, 440);
+      sky.addColorStop(0, '#4f8dc4'); sky.addColorStop(1, '#fde3a7');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 440);
+      c.beginPath(); c.rect(0, 240, W, 260); fillStroke(c, '#d6a96f', INK, 4);
+      [90, 460, 830].forEach((ax) => drawMughalArch(c, ax, 280, 300, 210, '#8c5334'));
+      // Colorful awnings
+      roundRect(c, 75, 258, 330, 32, 6); fillStroke(c, '#b91c1c', INK, 3);
+      roundRect(c, 445, 258, 330, 32, 6); fillStroke(c, '#0f766e', INK, 3);
+      roundRect(c, 815, 258, 330, 32, 6); fillStroke(c, '#d97706', INK, 3);
+      c.beginPath(); c.rect(0, 490, W, 230); fillStroke(c, '#b89468', INK, 4);
+    }
+
+    function drawMughalPalace(c, peacock, t) {
+      const g = c.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#9a3412'); g.addColorStop(0.55, '#f5d0a9'); g.addColorStop(1, '#78350f');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      // Scalloped red-sandstone & marble colonnade
+      drawMughalArch(c, 80, 120, 280, 410, '#7c2d12');
+      drawMughalArch(c, 920, 120, 280, 410, '#7c2d12');
+      drawMughalArch(c, 400, 90, 480, 440, '#f4ebe1');
+      // Distant golden domes
+      drawDome(c, 220, 260, 56, 70, '#fef3c7');
+      drawDome(c, 1060, 260, 56, 70, '#fef3c7');
+
+      // Floor + Royal carpet
+      c.beginPath(); c.rect(0, 505, W, 215); fillStroke(c, '#e7dcc8', INK, 4);
+      c.beginPath(); c.moveTo(470, 505); c.lineTo(810, 505); c.lineTo(940, H); c.lineTo(340, H); c.closePath();
+      fillStroke(c, '#991b1b', INK, 4);
+
+      if (peacock) {
+        // Shimmering Takht-e-Taus (Peacock Throne)!
+        c.save(); c.translate(640, 420);
+        // Peacock feather fan arch behind throne!
+        c.beginPath(); c.arc(0, -10, 195, Math.PI, 0, false); fillStroke(c, '#0f766e', INK, 4.5);
+        for (let i = -4; i <= 4; i++) {
+          const a = -Math.PI / 2 + i * 0.28;
+          c.beginPath(); c.arc(Math.cos(a) * 145, -10 + Math.sin(a) * 145, 16, 0, Math.PI * 2);
+          fillStroke(c, '#2563eb', '#facc15', 3);
+          c.beginPath(); c.arc(Math.cos(a) * 145, -10 + Math.sin(a) * 145, 6, 0, Math.PI * 2);
+          fillStroke(c, '#fde047', INK, 1.5);
+        }
+        // Golden throne canopy & dais
+        roundRect(c, -155, 20, 310, 82, 8); fillStroke(c, '#eab308', INK, 4.5);
+        drawDiamond(c, 0, -165, 28, t, true);
+        c.restore();
+      }
+    }
+
+    function drawBattleSkyline(c, isDelhi, t) {
+      const sky = c.createLinearGradient(0, 0, 0, 470);
+      sky.addColorStop(0, '#36151c'); sky.addColorStop(0.55, '#b43e26'); sky.addColorStop(1, '#f59e0b');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 470);
+      if (isDelhi) {
+        drawDome(c, 320, 420, 82, 100, '#4a2024');
+        drawDome(c, 640, 405, 110, 130, '#3b191d');
+        drawDome(c, 960, 425, 76, 92, '#4a2024');
+      } else {
+        c.beginPath(); c.rect(240, 320, 800, 140); fillStroke(c, '#42201b', INK, 3);
+        for (let i = 0; i < 12; i++) {
+          c.beginPath(); c.rect(250 + i * 68, 290, 34, 34); fillStroke(c, '#42201b', INK, 2.5);
+        }
+      }
+      // Smoke clouds
+      for (let i = 0; i < 6; i++) {
+        c.fillStyle = 'rgba(28,18,18,0.28)';
+        c.beginPath(); c.arc(((i * 220 + t * 22) % 1480) - 100, 290 + (i % 2) * 55, 64, 0, Math.PI * 2); c.fill();
+      }
+      c.beginPath(); c.rect(0, 465, W, 255); fillStroke(c, '#472818', INK, 4);
+    }
+
+    function drawAfghanFort(c) {
+      const sky = c.createLinearGradient(0, 0, 0, 430);
+      sky.addColorStop(0, '#3b6a94'); sky.addColorStop(1, '#f4d3a1');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 430);
+      // Rugged Hindu Kush peaks
+      c.beginPath(); c.moveTo(0, 460); c.lineTo(220, 150); c.lineTo(480, 350); c.lineTo(740, 130); c.lineTo(1040, 320); c.lineTo(1280, 180); c.lineTo(W, H); c.lineTo(0, H); c.closePath();
+      fillStroke(c, '#7c624d', INK, 3.5);
+      // Mud-brick fortress
+      roundRect(c, 340, 270, 600, 210, 6); fillStroke(c, '#c49862', INK, 4);
+      for (let i = 0; i < 10; i++) { c.beginPath(); c.rect(348 + i * 60, 245, 32, 28); fillStroke(c, '#b0834d', INK, 3); }
+      c.beginPath(); c.rect(0, 470, W, 250); fillStroke(c, '#9c7146', INK, 4);
+    }
+
+    function drawPunjabCourt(c) {
+      const sky = c.createLinearGradient(0, 0, 0, 420);
+      sky.addColorStop(0, '#2563eb'); sky.addColorStop(1, '#bae6fd');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 420);
+      // Gleaming Golden Temple inspired palace domes
+      c.beginPath(); c.rect(360, 245, 560, 225); fillStroke(c, '#fef3c7', INK, 4);
+      drawDome(c, 640, 245, 110, 110, '#facc15');
+      drawDome(c, 455, 245, 48, 52, '#f59e0b');
+      drawDome(c, 825, 245, 48, 52, '#f59e0b');
+      // Mirror reflection pool + marble walkway
+      c.beginPath(); c.rect(0, 465, W, 255); fillStroke(c, '#38bdf8', INK, 3.5);
+      c.beginPath(); c.rect(200, 465, 880, 255); fillStroke(c, '#f8fafc', INK, 4);
+    }
+
+    function drawTreatyHallBack(c) {
+      const g = c.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#2c1e16'); g.addColorStop(0.6, '#5c3c24'); g.addColorStop(1, '#261810');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      roundRect(c, 420, 110, 440, 240, 10); fillStroke(c, '#7c5332', '#eab308', 4);
+    }
+
+    function drawTreatyTableFront(c) {
+      c.beginPath(); c.moveTo(190, 468); c.lineTo(1090, 468); c.lineTo(1160, 540); c.lineTo(120, 540); c.closePath();
+      fillStroke(c, '#166534', INK, 4.5);
+      // Treaty of Lahore parchment
+      roundRect(c, 500, 474, 280, 58, 4); fillStroke(c, '#f5e6be', INK, 3);
+      c.fillStyle = '#991b1b'; c.font = '900 13px sans-serif'; c.textAlign = 'center';
+      c.fillText('TREATY OF LAHORE · 1849', 640, 502);
+      c.beginPath(); c.arc(738, 514, 10, 0, Math.PI * 2); fillStroke(c, '#dc2626', INK, 2);
+      c.beginPath(); c.rect(120, 540, 1040, 190); fillStroke(c, '#4a2c16', INK, 4.5);
+    }
+
+    function drawOceanShip(c, t) {
+      const sky = c.createLinearGradient(0, 0, 0, 430);
+      sky.addColorStop(0, '#1e3a5f'); sky.addColorStop(1, '#93c5fd');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 430);
+      // Ocean waves
+      c.fillStyle = '#1d4e89'; c.fillRect(0, 410, W, 310);
+      c.strokeStyle = 'rgba(255,255,255,0.28)'; c.lineWidth = 3;
+      for (let i = 0; i < 8; i++) {
+        const wy = 435 + i * 36; const sh = Math.sin(t * 1.8 + i) * 18;
+        c.beginPath(); c.moveTo(-20 + sh, wy);
+        for (let wx = 0; wx < W + 160; wx += 160) c.quadraticCurveTo(wx + 80 + sh, wy - 14, wx + 160 + sh, wy);
+        c.stroke();
+      }
+      // 1850s sailing ship bobbing!
+      const bob = Math.sin(t * 2) * 7;
+      c.save(); c.translate(640, 430 + bob);
+      // Masts & sails
+      [-120, 20, 150].forEach((mx) => {
+        c.strokeStyle = '#3b2416'; c.lineWidth = 9;
+        c.beginPath(); c.moveTo(mx, 0); c.lineTo(mx, -220); c.stroke();
+        roundRect(c, mx - 46, -185, 92, 118, 12); fillStroke(c, '#f8fafc', INK, 3);
+      });
+      // Hull
+      c.beginPath(); c.moveTo(-290, 0); c.lineTo(290, -10); c.lineTo(235, 65); c.lineTo(-240, 65); c.closePath();
+      fillStroke(c, '#4a2c16', INK, 4.5);
+      // Steam funnel
+      roundRect(c, -48, -110, 34, 112, 4); fillStroke(c, '#1c1917', INK, 3);
+      c.restore();
+    }
+
+    function drawRecutWorkshop(c, t) {
+      const g = c.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#1e293b'); g.addColorStop(1, '#0f172a');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      // Spinning grinding wheel in center
+      c.save(); c.translate(640, 360); c.rotate(t * 3.5);
+      c.beginPath(); c.arc(0, 0, 74, 0, Math.PI * 2); fillStroke(c, '#94a3b8', INK, 4);
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        c.strokeStyle = '#475569'; c.lineWidth = 4;
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * 68, Math.sin(a) * 68); c.stroke();
+      }
+      c.restore();
+      // OLD vs NEW comparison cards at top!
+      roundRect(c, 320, 120, 220, 130, 12); fillStroke(c, 'rgba(30,41,59,0.9)', '#94a3b8', 3);
+      drawDiamond(c, 430, 175, 36, t * 0.5, false);
+      c.fillStyle = '#e2e8f0'; c.font = '800 15px sans-serif'; c.textAlign = 'center';
+      c.fillText('1851 · ORIGINAL', 430, 232);
+
+      c.fillStyle = '#FFD60A'; c.font = '900 44px sans-serif'; c.fillText('→', 640, 198);
+
+      roundRect(c, 740, 120, 220, 130, 12); fillStroke(c, 'rgba(30,41,59,0.9)', '#FFD60A', 3);
+      drawDiamond(c, 850, 175, 29, t, true);
+      c.fillStyle = '#FFD60A'; c.font = '800 15px sans-serif'; c.fillText('1852 · RECUT', 850, 232);
+
+      c.beginPath(); c.rect(0, 515, W, 205); fillStroke(c, '#3f2e22', INK, 4);
+    }
+
+    function drawTowerLondon(c, t) {
+      const g = c.createRadialGradient(W / 2, 310, 40, W / 2, 340, 720);
+      g.addColorStop(0, '#1e3a5f'); g.addColorStop(0.65, '#111827'); g.addColorStop(1, '#090d16');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      // Spotlight cone
+      c.fillStyle = 'rgba(255,244,195,0.14)';
+      c.beginPath(); c.moveTo(520, 0); c.lineTo(760, 0); c.lineTo(890, 520); c.lineTo(390, 520); c.closePath(); c.fill();
+      // Glass display case
+      roundRect(c, 470, 185, 340, 235, 10); fillStroke(c, 'rgba(186,230,253,0.14)', '#e2e8f0', 4);
+      // Royal British Crown containing Kohinoor!
+      drawBritishCrown(c, 640, 325, 1.35, t);
+      // Pedestal
+      roundRect(c, 495, 420, 290, 110, 6); fillStroke(c, '#7f1d1d', '#eab308', 4);
+      c.beginPath(); c.rect(0, 525, W, 195); fillStroke(c, '#1e293b', INK, 4);
+      // Velvet barrier rope
+      c.strokeStyle = '#dc2626'; c.lineWidth = 7;
+      c.beginPath(); c.moveTo(390, 505); c.quadraticCurveTo(640, 540, 890, 505); c.stroke();
+    }
+
+    function drawDebateStage(c, t) {
+      // Left side saffron/emerald (India) vs Right side navy/red (Britain)
+      c.fillStyle = '#0f3d3e'; c.fillRect(0, 0, W / 2, H);
+      c.fillStyle = '#1e293b'; c.fillRect(W / 2, 0, W / 2, H);
+      c.strokeStyle = '#FFD60A'; c.lineWidth = 4;
+      c.beginPath(); c.moveTo(W / 2, 0); c.lineTo(W / 2, H); c.stroke();
+      // Big floating Kohinoor between both sides!
+      drawDiamond(c, W / 2, 265, 86, t, true);
+      c.beginPath(); c.rect(0, 505, W, 215); fillStroke(c, '#1c1917', INK, 4);
+      c.fillStyle = '#FFD60A'; c.font = '900 22px sans-serif'; c.textAlign = 'center';
+      c.fillText('INDIA', 280, 130);
+      c.fillText('BRITAIN', 1000, 130);
+    }
+
+    function drawFx(c, fx, t) {
+      if (!fx || fx === 'none') return;
+      c.save();
+      if (fx === 'sparkles') {
+        particles.slice(0, 26).forEach((p, i) => {
+          const sx = p.x * W; const sy = ((p.y - t * p.speed * 0.35) % 1 + 1) % 1 * H;
+          const sz = 4 + Math.abs(Math.sin(t * 2.5 + p.phase)) * 8;
+          drawSparkleStar(c, sx, sy, sz, i % 2 === 0 ? 'rgba(255,255,255,0.75)' : 'rgba(255,214,10,0.75)', t + p.phase);
+        });
+      } else if (fx === 'dust') {
+        particles.slice(0, 42).forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.4 + p.phase) * 0.03) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 0.3) % 1 + 1) % 1 * H;
+          c.fillStyle = 'rgba(255,240,195,0.34)'; c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'embers') {
+        particles.slice(0, 46).forEach((p, i) => {
+          const x = ((p.x + Math.sin(t * 1.4 + p.phase) * 0.04) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 1.8) % 1 + 1) % 1 * H;
+          c.fillStyle = i % 2 === 0 ? 'rgba(251,146,60,0.88)' : 'rgba(253,224,71,0.88)';
+          c.beginPath(); c.arc(x, y, p.r * 1.25, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'sunrays') {
+        c.fillStyle = 'rgba(255,244,190,0.09)';
+        for (let i = 0; i < 4; i++) {
+          const rx = 120 + i * 280 + Math.sin(t * 0.3 + i) * 20;
+          c.beginPath(); c.moveTo(rx, 0); c.lineTo(rx + 115, 0); c.lineTo(rx + 250, H); c.lineTo(rx + 50, H); c.closePath(); c.fill();
+        }
+      }
+      c.restore();
+    }
+
+    function drawChapterCard(c, scene, localT) {
+      if (!scene.chapter || localT > 3.6) return;
+      const alpha = localT < 0.4 ? localT / 0.4 : (localT > 2.9 ? Math.max(0, (3.6 - localT) / 0.7) : 1);
+      c.save(); c.globalAlpha = alpha;
+      roundRect(c, 36, 30, 450, 74, 12);
+      c.fillStyle = 'rgba(12, 18, 32, 0.85)'; c.fill();
+      c.strokeStyle = '#FFD60A'; c.lineWidth = 2.5; c.stroke();
+      c.fillStyle = '#FFD60A'; c.font = '900 14px sans-serif'; c.textAlign = 'left';
+      c.fillText(scene.chapter, 54, 56);
+      c.fillStyle = '#FFFFFF'; c.font = '800 22px sans-serif';
+      c.fillText(scene.chapterSub || '', 54, 86);
+      c.restore();
+    }
+
+    function drawBannerBadge(c, banner) {
+      if (!banner) return;
+      c.save();
+      roundRect(c, W - 246, 30, 210, 40, 20);
+      c.fillStyle = 'rgba(12, 18, 32, 0.80)'; c.fill();
+      c.strokeStyle = '#FFD60A'; c.lineWidth = 2.5; c.stroke();
+      c.fillStyle = '#FFD60A'; c.font = '900 15px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(banner.toUpperCase(), W - 141, 51);
+      c.restore();
+    }
+
+    function drawWatermark(c) {
+      c.save();
+      const x = W - 138, y = H - 152;
+      if (logoReady && logoImg) {
+        c.globalAlpha = 0.90;
+        c.drawImage(logoImg, x - 30, y - 30, 60, 60);
+      }
+      c.globalAlpha = 0.86;
+      roundRect(c, x + 36, y - 14, 78, 28, 8);
+      c.fillStyle = 'rgba(0,0,0,0.58)'; c.fill();
+      c.fillStyle = '#FFD60A'; c.font = '800 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('LifeTales3D', x + 75, y);
+      c.restore();
+    }
+
+    function drawSyncedCaptions(c, scene, localT, dur) {
+      const text = (scene.caption || '').trim();
+      if (!text) return;
+      const wb = Array.isArray(scene.wordTimings) && scene.wordTimings.length ? scene.wordTimings : null;
+      const words = text.split(/\s+/);
+      let activeIdx = 0;
+      if (wb) {
+        const vt = localT - 0.15;
+        let found = 0;
+        for (let i = 0; i < wb.length; i++) if (vt >= wb[i][0]) found = i;
+        activeIdx = Math.min(words.length - 1, Math.round((found / Math.max(1, wb.length - 1)) * (words.length - 1)));
+      } else {
+        activeIdx = Math.min(words.length - 1, Math.floor((localT / Math.max(0.1, dur)) * words.length));
+      }
+
+      const chunkSize = 6;
+      const cs = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(cs, cs + chunkSize);
+
+      c.save();
+      c.font = '900 38px "Arial Black", Impact, "Segoe UI", sans-serif';
+      c.textBaseline = 'middle';
+      const gap = 14;
+      const widths = chunk.map((w) => c.measureText(w.toUpperCase()).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+      const cy = H - 72;
+      const s = totalW > 1100 ? 1100 / totalW : 1;
+      const boxW = Math.min(1180, totalW * s + 48);
+      roundRect(c, W / 2 - boxW / 2, cy - 34, boxW, 68, 16);
+      c.fillStyle = 'rgba(0,0,0,0.62)'; c.fill();
+
+      c.translate(W / 2, cy); c.scale(s, s);
+      let cx = -totalW / 2;
+      chunk.forEach((word, i) => {
+        const up = word.toUpperCase();
+        const isAct = (cs + i) === activeIdx;
+        c.save(); c.translate(cx + widths[i] / 2, 0);
+        if (isAct) c.scale(1.08, 1.08);
+        c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 9; c.strokeStyle = '#080808';
+        c.strokeText(up, 0, 0);
+        c.fillStyle = isAct ? '#FFD60A' : '#FFFFFF';
+        c.fillText(up, 0, 0);
+        c.restore();
+        cx += widths[i] + gap;
+      });
+      c.restore();
+    }
+
+    function getSceneAt(t) {
+      let acc = 0;
+      for (let i = 0; i < project.scenes.length; i++) {
+        const d = Math.max(2, Number(project.scenes[i].duration) || 5);
+        if (t < acc + d || i === project.scenes.length - 1) {
+          const lt = Math.max(0, Math.min(d, t - acc));
+          return { index: i, scene: project.scenes[i], localT: lt, dur: d, progress: lt / d };
+        }
+        acc += d;
+      }
+      return { index: 0, scene: project.scenes[0], localT: 0, dur: 5, progress: 0 };
+    }
+
+    function renderFrame(t) {
+      const { scene, localT, dur, progress } = getSceneAt(t);
+      const bg = scene.bg || 'diamond_vault';
+      const hasTwo = scene.char2 && scene.char2 !== 'none';
+
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      let camS = 1, camX = 0, camY = 0;
+      if (scene.camera === 'zoomIn') camS = 1 + progress * 0.065;
+      else if (scene.camera === 'zoomOut') camS = 1.07 - progress * 0.07;
+      else if (scene.camera === 'panRight') { camS = 1.06; camX = -20 + progress * 40; }
+      else if (scene.camera === 'panLeft') { camS = 1.06; camX = 20 - progress * 40; }
+      else if (scene.camera === 'shake') {
+        camS = 1.045;
+        const dec = Math.max(0.25, 1 - progress * 0.65);
+        camX = Math.sin(t * 44) * 7 * dec;
+        camY = Math.cos(t * 36) * 5 * dec;
+      }
+
+      ctx.save();
+      ctx.translate(W / 2 + camX, H / 2 + camY);
+      ctx.scale(camS, camS);
+      ctx.translate(-W / 2, -H / 2);
+
+      if (bg === 'diamond_vault') {
+        const anyChar = (scene.char1 && scene.char1 !== 'none') || hasTwo;
+        drawDiamondVault(ctx, t, anyChar);
+        if (hasTwo) {
+          drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 310, 475, 1.18, t, localT);
+          drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 970, 475, 1.18, t, localT);
+        } else if (anyChar) {
+          drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 360, 475, 1.22, t, localT);
+        }
+      } else if (bg === 'journey_map') {
+        drawJourneyMap(ctx, scene.mapMode || 'full_route', t, localT);
+      } else if (bg === 'golconda_mine') {
+        drawGolcondaMine(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 430, 475, 1.15, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 845, 475, 1.15, t, localT);
+      } else if (bg === 'golconda_market') {
+        drawGolcondaMarket(ctx);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 450, 475, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 830, 475, 1.15, t, localT);
+      } else if (bg === 'mughal_palace') {
+        drawMughalPalace(ctx, false, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, hasTwo ? 470 : 640, 470, 1.22, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 825, 472, 1.18, t, localT);
+      } else if (bg === 'peacock_throne') {
+        drawMughalPalace(ctx, true, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, hasTwo ? 475 : 640, 468, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 865, 475, 1.14, t, localT);
+      } else if (bg === 'battle_delhi') {
+        drawBattleSkyline(ctx, true, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 440, 468, 1.2, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 835, 470, 1.15, t, localT);
+      } else if (bg === 'battle_punjab') {
+        drawBattleSkyline(ctx, false, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 440, 468, 1.2, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 835, 468, 1.2, t, localT);
+      } else if (bg === 'afghan_fort') {
+        drawAfghanFort(ctx);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 445, 470, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 835, 470, 1.15, t, localT);
+      } else if (bg === 'punjab_court') {
+        drawPunjabCourt(ctx);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 460, 470, 1.2, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 825, 472, 1.18, t, localT);
+      } else if (bg === 'treaty_hall') {
+        drawTreatyHallBack(ctx);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 475, 425, 1.16, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 815, 425, 1.18, t, localT);
+        drawTreatyTableFront(ctx);
+      } else if (bg === 'ocean_ship') {
+        drawOceanShip(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 640, 386, 0.70, t, localT);
+      } else if (bg === 'recut_workshop') {
+        drawRecutWorkshop(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 385, 478, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 905, 478, 1.18, t, localT);
+      } else if (bg === 'tower_london') {
+        drawTowerLondon(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 240, 480, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 1025, 480, 1.15, t, localT);
+      } else if (bg === 'debate_stage') {
+        drawDebateStage(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 300, 480, 1.22, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 980, 480, 1.22, t, localT);
+      }
+
+      drawFx(ctx, scene.fx, t);
+      ctx.restore();
+
+      const vig = ctx.createRadialGradient(W / 2, H / 2, 340, W / 2, H / 2, 780);
+      vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.40)');
+      ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+
+      if (localT < 0.25) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - localT / 0.25) * 0.42})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      drawChapterCard(ctx, scene, localT);
+      drawBannerBadge(ctx, scene.banner);
+      drawWatermark(ctx);
+      drawSyncedCaptions(ctx, scene, localT, dur);
+      ctx.restore();
+    }
+
+    function renderThumbnailDataUrl() {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      // Clean split emerald (India) vs navy (Britain) backdrop with ONE giant diamond
+      ctx.fillStyle = '#0f3d3e'; ctx.fillRect(0, 0, W / 2, H);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(W / 2, 0, W / 2, H);
+      ctx.strokeStyle = '#FFD60A'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke();
+      ctx.beginPath(); ctx.rect(0, 505, W, 215); fillStroke(ctx, '#1c1917', INK, 4);
+
+      drawDiamond(ctx, W / 2, 395, 132, 2.2, true);
+      drawCharacter(ctx, 'mughal_king', 'determined', 'commanding', 250, 495, 1.28, 2.2, 1);
+      drawCharacter(ctx, 'british_guard', 'confident', 'guard', 1030, 495, 1.28, 2.2, 1);
+      drawFx(ctx, 'sparkles', 2.2);
+
+      const gr = ctx.createLinearGradient(0, 0, 0, 260);
+      gr.addColorStop(0, 'rgba(0,0,0,0.78)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, 260);
+
+      ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 14; ctx.strokeStyle = '#080808';
+      ctx.font = '900 72px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('THE LOST TREASURE', W / 2, 92);
+      ctx.fillStyle = '#FFFFFF'; ctx.fillText('THE LOST TREASURE', W / 2, 92);
+      ctx.font = '900 84px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('OF INDIA!', W / 2, 180);
+      ctx.fillStyle = '#FFD60A'; ctx.fillText('OF INDIA!', W / 2, 180);
+
+      roundRect(ctx, 36, H - 96, 260, 56, 12); fillStroke(ctx, '#991b1b', '#FFD60A', 4);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '900 26px sans-serif';
+      ctx.fillText('INDIA → BRITAIN', 166, H - 59);
+      drawWatermark(ctx);
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    window.__DOC_STUDIO__ = {
+      setProject: (p) => { project = p; },
+      setLogoDataUrl: (url) => new Promise((resolve) => {
+        logoImg = new Image();
+        logoImg.onload = () => { logoReady = true; resolve(true); };
+        logoImg.onerror = () => resolve(false);
+        logoImg.src = url;
+      }),
+      setSize: (w, h) => { canvas.width = w; canvas.height = h; },
+      getTotalDuration: () => project.scenes.reduce((a, s) => a + Math.max(2, Number(s.duration) || 5), 0),
+      renderFrameToDataUrl: (t, q = 0.88) => { renderFrame(t); return canvas.toDataURL('image/jpeg', q); },
+      renderThumbnailDataUrl: () => renderThumbnailDataUrl()
+    };
+  })();
+  </script>
+</body>
+</html>
