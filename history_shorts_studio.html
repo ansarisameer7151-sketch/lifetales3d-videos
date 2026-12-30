@@ -1,0 +1,2933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D History Shorts Studio</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .canvas-shadow {
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.35);
+    }
+    .tab-btn[data-active="true"] {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .scene-card[data-selected="true"] {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 1px var(--primary);
+    }
+    input[type="range"] {
+      accent-color: var(--primary);
+    }
+    .thin-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .thin-scroll::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 999px;
+    }
+    .thin-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    select, input[type="text"], input[type="number"], textarea {
+      background: var(--background);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+    }
+    select:focus, input[type="text"]:focus, input[type="number"]:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-4">
+    <!-- Top Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--border)]">
+      <div class="min-w-0">
+        <h1 class="text-lg sm:text-xl font-bold tracking-tight text-[var(--foreground)] flex items-center gap-2">
+          <span class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-black">2D</span>
+          History Shorts Studio
+        </h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          Har video isi 9:16 flat-cartoon history style mein banao — edit scenes, paste script, aur WebM export karo.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="presetSelect" class="text-xs rounded-md px-2.5 py-1.5 font-medium" aria-label="Choose video preset">
+          <option value="rome">Preset: Fall of Rome (476 AD)</option>
+          <option value="mughal">Preset: Mughal Empire (1526)</option>
+          <option value="blank">Preset: Blank Starter</option>
+        </select>
+        <button id="saveJsonBtn" type="button" class="text-xs px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] hover:opacity-90 font-medium">
+          Save JSON
+        </button>
+        <label class="text-xs px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] hover:opacity-90 font-medium cursor-pointer">
+          Load JSON
+          <input id="loadJsonInput" type="file" accept=".json,application/json" class="hidden" />
+        </label>
+        <button id="exportBtn" type="button" class="text-xs px-3 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 font-semibold">
+          Export Video
+        </button>
+      </div>
+    </header>
+
+    <!-- Status Banner -->
+    <div id="statusBanner" class="hidden rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="statusDot" class="inline-block w-2 h-2 rounded-full bg-[var(--primary)] shrink-0"></span>
+        <span id="statusText" class="text-[var(--foreground)] truncate">Ready</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <div id="exportProgressWrap" class="hidden w-32 h-1.5 rounded-full bg-[var(--border)] overflow-hidden">
+          <div id="exportProgressBar" class="h-full bg-[var(--primary)] w-0 transition-all"></div>
+        </div>
+        <a id="downloadLink" href="#" download="history_short.webm" class="hidden text-xs font-semibold text-[var(--link)] underline">Download WebM</a>
+        <button id="dismissStatusBtn" type="button" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs px-1">×</button>
+      </div>
+    </div>
+
+    <!-- Main Studio Grid -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <!-- Left: 9:16 Preview Stage -->
+      <section class="lg:col-span-5 flex flex-col items-center gap-3 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4">
+        <div class="w-full flex items-center justify-between text-xs text-[var(--muted-foreground)]">
+          <span id="projectTitleDisplay" class="font-semibold text-[var(--foreground)] truncate">How Rome Collapsed</span>
+          <span id="sceneIndicator" class="font-mono tabular-nums shrink-0">Scene 1 / 7</span>
+        </div>
+
+        <div class="w-full max-w-[330px] aspect-[9/16] rounded-xl overflow-hidden border border-[var(--border)] canvas-shadow bg-black relative">
+          <canvas id="stageCanvas" width="540" height="960" class="w-full h-full block"></canvas>
+        </div>
+
+        <!-- Scrubber & Time -->
+        <div class="w-full max-w-[330px] space-y-1.5">
+          <input id="timeScrubber" type="range" min="0" max="1000" value="0" class="w-full cursor-pointer" aria-label="Video timeline scrubber" />
+          <div class="flex items-center justify-between text-xs font-mono tabular-nums text-[var(--muted-foreground)]">
+            <span id="currentTimeLabel">0:00.0</span>
+            <span id="totalTimeLabel">0:24.0</span>
+          </div>
+        </div>
+
+        <!-- Transport Controls -->
+        <div class="w-full max-w-[330px] flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="prevSceneBtn" type="button" title="Previous scene" class="px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85">⏮</button>
+            <button id="playPauseBtn" type="button" class="px-4 py-1.5 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90 min-w-[78px]">▶ Play</button>
+            <button id="nextSceneBtn" type="button" title="Next scene" class="px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-85">⏭</button>
+          </div>
+          <div class="flex items-center gap-2 text-xs text-[var(--muted-foreground)]">
+            <label class="flex items-center gap-1 cursor-pointer select-none" title="Toggle YouTube Shorts safe-zone overlay">
+              <input id="safeZoneToggle" type="checkbox" class="accent-[var(--primary)]" />
+              <span>Safe</span>
+            </label>
+            <label class="flex items-center gap-1 cursor-pointer select-none" title="Synthesized ambient drone & hit SFX">
+              <input id="sfxToggle" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span>SFX</span>
+            </label>
+            <label class="flex items-center gap-1 cursor-pointer select-none" title="Browser voice preview while playing">
+              <input id="ttsToggle" type="checkbox" class="accent-[var(--primary)]" />
+              <span>TTS</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Studio Controls -->
+      <section class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 space-y-4 min-w-0">
+        <!-- Tab Bar -->
+        <nav class="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-[var(--border)] thin-scroll" role="tablist">
+          <button type="button" class="tab-btn text-xs font-semibold px-3 py-1.5 rounded-md border border-[var(--border)] whitespace-nowrap" data-tab="editor" data-active="true">Scene Editor</button>
+          <button type="button" class="tab-btn text-xs font-semibold px-3 py-1.5 rounded-md border border-[var(--border)] whitespace-nowrap" data-tab="timeline" data-active="false">Scenes (<span id="sceneCountBadge">7</span>)</button>
+          <button type="button" class="tab-btn text-xs font-semibold px-3 py-1.5 rounded-md border border-[var(--border)] whitespace-nowrap" data-tab="autoscript" data-active="false">Auto-Script</button>
+          <button type="button" class="tab-btn text-xs font-semibold px-3 py-1.5 rounded-md border border-[var(--border)] whitespace-nowrap" data-tab="brand" data-active="false">Style &amp; Brand</button>
+        </nav>
+
+        <!-- TAB 1: Scene Editor -->
+        <div id="tab-editor" class="tab-panel space-y-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="editingSceneTitle" class="text-sm font-bold text-[var(--foreground)]">Editing Scene 1</h2>
+            <div class="flex items-center gap-1.5">
+              <button id="addSceneBtn" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:opacity-85 font-medium">+ Add</button>
+              <button id="dupSceneBtn" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--background)] hover:opacity-85 font-medium">Duplicate</button>
+              <button id="delSceneBtn" type="button" class="text-xs px-2.5 py-1 rounded-md border border-[var(--border)] text-[var(--error)] bg-[var(--background)] hover:opacity-85 font-medium">Delete</button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label for="edCaption" class="text-xs font-medium text-[var(--muted-foreground)]">Caption / Narration Text (auto bold yellow-white word highlight)</label>
+            <textarea id="edCaption" rows="2" class="w-full rounded-md px-2.5 py-2 text-sm resize-y" placeholder="e.g. Its leaders struggled to hold the empire together..."></textarea>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div class="space-y-1">
+              <label for="edBg" class="text-xs font-medium text-[var(--muted-foreground)]">Background</label>
+              <select id="edBg" class="w-full rounded-md px-2 py-1.5 text-xs">
+                <option value="throne">SPQR Throne Room</option>
+                <option value="warroom">Night War Room (Map)</option>
+                <option value="map">Empire Map Scroll</option>
+                <option value="battle">Battlefield / Invasion</option>
+                <option value="ruins">Burning Ruins</option>
+                <option value="corridor">Palace Corridor</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="edBanner" class="text-xs font-medium text-[var(--muted-foreground)]">Banner / Year Badge</label>
+              <input id="edBanner" type="text" maxlength="20" class="w-full rounded-md px-2 py-1.5 text-xs" placeholder="SPQR / 476 AD" />
+            </div>
+            <div class="space-y-1">
+              <label for="edDuration" class="text-xs font-medium text-[var(--muted-foreground)]">Duration (sec)</label>
+              <input id="edDuration" type="number" min="1.5" max="15" step="0.5" class="w-full rounded-md px-2 py-1.5 text-xs" />
+            </div>
+            <div class="space-y-1">
+              <label for="edCamera" class="text-xs font-medium text-[var(--muted-foreground)]">Camera Move</label>
+              <select id="edCamera" class="w-full rounded-md px-2 py-1.5 text-xs">
+                <option value="zoomIn">Slow Zoom In</option>
+                <option value="zoomOut">Slow Zoom Out</option>
+                <option value="pan">Gentle Pan</option>
+                <option value="shake">Impact Shake</option>
+                <option value="static">Static</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="edFx" class="text-xs font-medium text-[var(--muted-foreground)]">Atmosphere FX</label>
+              <select id="edFx" class="w-full rounded-md px-2 py-1.5 text-xs">
+                <option value="dust">Golden Dust Motes</option>
+                <option value="candle">Candlelight Glow</option>
+                <option value="embers">Fire Embers</option>
+                <option value="rain">Dark Rain</option>
+                <option value="sunrays">Sun Rays</option>
+                <option value="none">None</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="edSfx" class="text-xs font-medium text-[var(--muted-foreground)]">Transition Cue</label>
+              <select id="edSfx" class="w-full rounded-md px-2 py-1.5 text-xs">
+                <option value="none">Soft Cut</option>
+                <option value="boom">Dramatic Boom</option>
+                <option value="whoosh">Whoosh</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Character 1 -->
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-2.5">
+            <div class="text-xs font-semibold text-[var(--foreground)]">Main Character (Center / Left)</div>
+            <div class="grid grid-cols-3 gap-2.5">
+              <div class="space-y-1">
+                <label for="edChar1" class="text-xs text-[var(--muted-foreground)]">Type</label>
+                <select id="edChar1" class="w-full rounded-md px-2 py-1.5 text-xs">
+                  <option value="emperor">Roman Emperor</option>
+                  <option value="barbarian">Barbarian Warrior</option>
+                  <option value="soldier">Roman Soldier</option>
+                  <option value="senator">Senator / Noble</option>
+                  <option value="ruler">Mughal / Sultan</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label for="edChar1Emotion" class="text-xs text-[var(--muted-foreground)]">Emotion</label>
+                <select id="edChar1Emotion" class="w-full rounded-md px-2 py-1.5 text-xs">
+                  <option value="confident">Confident</option>
+                  <option value="worried">Worried</option>
+                  <option value="angry">Angry</option>
+                  <option value="shocked">Shocked</option>
+                  <option value="sad">Sad</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label for="edChar1Pose" class="text-xs text-[var(--muted-foreground)]">Pose / Action</label>
+                <select id="edChar1Pose" class="w-full rounded-md px-2 py-1.5 text-xs">
+                  <option value="idle">Idle / Standing</option>
+                  <option value="sitting">Sitting on Throne</option>
+                  <option value="talking">Talking</option>
+                  <option value="commanding">Commanding</option>
+                  <option value="panic">Panic Shake</option>
+                  <option value="marching">Marching</option>
+                  <option value="defeated">Defeated / Slumped</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Character 2 -->
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-2.5">
+            <div class="text-xs font-semibold text-[var(--foreground)]">Second Character (Optional — Clash / Takeover)</div>
+            <div class="grid grid-cols-3 gap-2.5">
+              <div class="space-y-1">
+                <label for="edChar2" class="text-xs text-[var(--muted-foreground)]">Type</label>
+                <select id="edChar2" class="w-full rounded-md px-2 py-1.5 text-xs">
+                  <option value="none">None</option>
+                  <option value="emperor">Roman Emperor</option>
+                  <option value="barbarian">Barbarian Warrior</option>
+                  <option value="soldier">Roman Soldier</option>
+                  <option value="senator">Senator / Noble</option>
+                  <option value="ruler">Mughal / Sultan</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label for="edChar2Emotion" class="text-xs text-[var(--muted-foreground)]">Emotion</label>
+                <select id="edChar2Emotion" class="w-full rounded-md px-2 py-1.5 text-xs">
+                  <option value="angry">Angry</option>
+                  <option value="confident">Confident</option>
+                  <option value="worried">Worried</option>
+                  <option value="shocked">Shocked</option>
+                  <option value="sad">Sad</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <label for="edChar2Pose" class="text-xs text-[var(--muted-foreground)]">Pose / Action</label>
+                <select id="edChar2Pose" class="w-full rounded-md px-2 py-1.5 text-xs">
+                  <option value="commanding">Commanding</option>
+                  <option value="marching">Marching</option>
+                  <option value="talking">Talking</option>
+                  <option value="idle">Idle / Standing</option>
+                  <option value="defeated">Defeated / Slide Out</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Scenes Timeline List -->
+        <div id="tab-timeline" class="tab-panel hidden space-y-3">
+          <div class="flex items-center justify-between">
+            <p class="text-xs text-[var(--muted-foreground)]">Click any scene to edit, or reorder scenes.</p>
+            <button id="addSceneTimelineBtn" type="button" class="text-xs px-2.5 py-1 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">+ Add Scene</button>
+          </div>
+          <div id="sceneList" class="space-y-2 max-h-[470px] overflow-y-auto pr-1 thin-scroll"></div>
+        </div>
+
+        <!-- TAB 3: Auto-Script Builder -->
+        <div id="tab-autoscript" class="tab-panel hidden space-y-3">
+          <div class="space-y-1">
+            <label for="autoTitle" class="text-xs font-medium text-[var(--muted-foreground)]">Video Title</label>
+            <input id="autoTitle" type="text" class="w-full rounded-md px-2.5 py-1.5 text-sm" placeholder="e.g. How Alexander Conquered the World" />
+          </div>
+          <div class="space-y-1">
+            <label for="autoScript" class="text-xs font-medium text-[var(--muted-foreground)]">Paste Script (har line ya sentence = 1 animated scene!)</label>
+            <textarea id="autoScript" rows="9" class="w-full rounded-md px-2.5 py-2 text-sm resize-y" placeholder="Example:&#10;For centuries, the empire ruled across three continents.&#10;In 1526, Babur marched into Panipat with cannons.&#10;At night, its leaders struggled behind closed doors.&#10;Civil war and invasions pushed the kingdom into ruins.&#10;By 1857, the last emperor lost his throne forever."></textarea>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="autoTheme" class="text-xs font-medium text-[var(--muted-foreground)]">Default Character Theme</label>
+              <select id="autoTheme" class="w-full rounded-md px-2 py-1.5 text-xs">
+                <option value="roman">Roman / European History</option>
+                <option value="indian">Indian / Mughal History</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <label for="autoSecPerWord" class="text-xs font-medium text-[var(--muted-foreground)]">Pacing</label>
+              <select id="autoSecPerWord" class="w-full rounded-md px-2 py-1.5 text-xs">
+                <option value="0.34">Fast Shorts (0.34s/word)</option>
+                <option value="0.42" selected>Balanced (0.42s/word)</option>
+                <option value="0.52">Storytelling (0.52s/word)</option>
+              </select>
+            </div>
+          </div>
+          <button id="generateScriptBtn" type="button" class="w-full py-2 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold hover:opacity-90">
+            Auto-Build Animated Scenes
+          </button>
+          <p class="text-xs text-[var(--muted-foreground)]">
+            Keywords jaise <em>war, battle, yudh, map, empire, night, struggle, ruin, burn, throne, fall, 476 AD</em> automatically matching background, emotions, camera shake, aur banner select karte hain.
+          </p>
+        </div>
+
+        <!-- TAB 4: Style & Brand -->
+        <div id="tab-brand" class="tab-panel hidden space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <label for="brandTitle" class="text-xs font-medium text-[var(--muted-foreground)]">Project / Export Filename</label>
+              <input id="brandTitle" type="text" class="w-full rounded-md px-2.5 py-1.5 text-xs" />
+            </div>
+            <div class="space-y-1">
+              <label for="brandWatermark" class="text-xs font-medium text-[var(--muted-foreground)]">Watermark Shield Text</label>
+              <input id="brandWatermark" type="text" maxlength="6" class="w-full rounded-md px-2.5 py-1.5 text-xs" placeholder="XED" />
+            </div>
+            <div class="space-y-1">
+              <label for="brandHighlight" class="text-xs font-medium text-[var(--muted-foreground)]">Active Caption Highlight Color</label>
+              <div class="flex items-center gap-2">
+                <input id="brandHighlight" type="color" value="#FFD60A" class="w-9 h-8 rounded border border-[var(--border)] bg-transparent cursor-pointer" />
+                <span id="brandHighlightHex" class="text-xs font-mono text-[var(--muted-foreground)]">#FFD60A</span>
+              </div>
+            </div>
+            <div class="space-y-1">
+              <label for="brandQuality" class="text-xs font-medium text-[var(--muted-foreground)]">Export Resolution</label>
+              <select id="brandQuality" class="w-full rounded-md px-2 py-1.5 text-xs">
+                <option value="2" selected>1080 × 1920 (Full HD Shorts)</option>
+                <option value="1.333">720 × 1280 (HD Fast Export)</option>
+                <option value="1">540 × 960 (Quick Draft)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4 text-xs">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="brandShowWatermark" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span>Show Shield Watermark</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="brandShowTitleBar" type="checkbox" checked class="accent-[var(--primary)]" />
+              <span>Show Top Banner Ribbon</span>
+            </label>
+          </div>
+
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold text-[var(--foreground)]">Custom Voiceover Audio (Optional)</div>
+                <div id="voiceoverInfo" class="text-xs text-[var(--muted-foreground)]">No file uploaded — uses subtle synth drone if SFX is enabled.</div>
+              </div>
+              <div class="flex items-center gap-2">
+                <label class="text-xs px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] cursor-pointer font-medium hover:opacity-90">
+                  Upload MP3/WAV
+                  <input id="voiceoverInput" type="file" accept="audio/*" class="hidden" />
+                </label>
+                <button id="clearVoiceoverBtn" type="button" class="hidden text-xs px-2 py-1.5 rounded-md border border-[var(--border)] text-[var(--error)]">Remove</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-1 text-xs text-[var(--muted-foreground)]">
+            <div class="font-semibold text-[var(--foreground)]">What this fixes from the reference Short:</div>
+            <ul class="list-disc pl-4 space-y-1">
+              <li><strong>War-room Z-order fixed:</strong> Character sits cleanly <em>behind</em> the strategy map table.</li>
+              <li><strong>Throne takeover fixed:</strong> Defeated emperor slides cleanly off-stage instead of clipping under the throne base.</li>
+              <li><strong>Sharp caption safe-zone:</strong> Word-by-word yellow/white subtitles stay clear of YouTube's bottom UI.</li>
+              <li><strong>Reusable template:</strong> Save any script as JSON or paste a new script anytime in Auto-Script.</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const BASE_W = 540;
+    const BASE_H = 960;
+    const INK = '#16110e';
+
+    const BG_SWATCH = {
+      throne: '#b88a32',
+      warroom: '#1c2947',
+      map: '#cbb286',
+      battle: '#9e3e26',
+      ruins: '#4a251d',
+      corridor: '#7c5c3e'
+    };
+
+    const PRESETS = {
+      rome: {
+        title: 'How the Roman Empire Collapsed',
+        watermark: 'XED',
+        showWatermark: true,
+        showTitleBar: true,
+        highlightColor: '#FFD60A',
+        scenes: [
+          {
+            bg: 'throne',
+            banner: 'SPQR',
+            duration: 3.5,
+            camera: 'zoomIn',
+            fx: 'dust',
+            sfx: 'boom',
+            char1: 'emperor',
+            char1Emotion: 'confident',
+            char1Pose: 'sitting',
+            char2: 'none',
+            char2Emotion: 'confident',
+            char2Pose: 'idle',
+            caption: 'For centuries Rome was the ultimate superpower.'
+          },
+          {
+            bg: 'map',
+            banner: '117 AD',
+            duration: 3.5,
+            camera: 'zoomIn',
+            fx: 'sunrays',
+            sfx: 'whoosh',
+            char1: 'none',
+            char1Emotion: 'confident',
+            char1Pose: 'idle',
+            char2: 'none',
+            char2Emotion: 'confident',
+            char2Pose: 'idle',
+            caption: 'Ruling millions across Europe Africa and Asia.'
+          },
+          {
+            bg: 'warroom',
+            banner: 'CRISIS',
+            duration: 3.5,
+            camera: 'zoomIn',
+            fx: 'candle',
+            sfx: 'none',
+            char1: 'emperor',
+            char1Emotion: 'worried',
+            char1Pose: 'talking',
+            char2: 'none',
+            char2Emotion: 'worried',
+            char2Pose: 'idle',
+            caption: 'Its leaders struggled as cracks grew deeper.'
+          },
+          {
+            bg: 'corridor',
+            banner: 'SENATE',
+            duration: 3.0,
+            camera: 'pan',
+            fx: 'dust',
+            sfx: 'whoosh',
+            char1: 'senator',
+            char1Emotion: 'angry',
+            char1Pose: 'talking',
+            char2: 'emperor',
+            char2Emotion: 'worried',
+            char2Pose: 'idle',
+            caption: 'Corruption and civil wars drained the treasury.'
+          },
+          {
+            bg: 'battle',
+            banner: 'INVASION',
+            duration: 3.5,
+            camera: 'shake',
+            fx: 'embers',
+            sfx: 'boom',
+            char1: 'soldier',
+            char1Emotion: 'angry',
+            char1Pose: 'commanding',
+            char2: 'barbarian',
+            char2Emotion: 'angry',
+            char2Pose: 'marching',
+            caption: 'Wave after wave of barbarian armies attacked.'
+          },
+          {
+            bg: 'ruins',
+            banner: 'FALL',
+            duration: 3.0,
+            camera: 'zoomOut',
+            fx: 'embers',
+            sfx: 'boom',
+            char1: 'emperor',
+            char1Emotion: 'shocked',
+            char1Pose: 'panic',
+            char2: 'none',
+            char2Emotion: 'angry',
+            char2Pose: 'idle',
+            caption: 'The mighty legions could no longer defend Rome.'
+          },
+          {
+            bg: 'throne',
+            banner: '476 AD',
+            duration: 4.0,
+            camera: 'zoomIn',
+            fx: 'dust',
+            sfx: 'boom',
+            char1: 'barbarian',
+            char1Emotion: 'confident',
+            char1Pose: 'commanding',
+            char2: 'emperor',
+            char2Emotion: 'sad',
+            char2Pose: 'defeated',
+            caption: 'Romulus Augustulus fell in 476 AD.'
+          }
+        ]
+      },
+      mughal: {
+        title: 'Rise of the Mughal Empire',
+        watermark: 'XED',
+        showWatermark: true,
+        showTitleBar: true,
+        highlightColor: '#FFD60A',
+        scenes: [
+          {
+            bg: 'map',
+            banner: '1526',
+            duration: 3.5,
+            camera: 'zoomIn',
+            fx: 'dust',
+            sfx: 'whoosh',
+            char1: 'none',
+            char1Emotion: 'confident',
+            char1Pose: 'idle',
+            char2: 'none',
+            char2Emotion: 'confident',
+            char2Pose: 'idle',
+            caption: 'In 1526 a young prince crossed into India.'
+          },
+          {
+            bg: 'warroom',
+            banner: 'PANIPAT',
+            duration: 3.5,
+            camera: 'zoomIn',
+            fx: 'candle',
+            sfx: 'none',
+            char1: 'ruler',
+            char1Emotion: 'confident',
+            char1Pose: 'talking',
+            char2: 'none',
+            char2Emotion: 'worried',
+            char2Pose: 'idle',
+            caption: 'Babur planned a bold strategy with gunpowder.'
+          },
+          {
+            bg: 'battle',
+            banner: 'BATTLE',
+            duration: 3.5,
+            camera: 'shake',
+            fx: 'embers',
+            sfx: 'boom',
+            char1: 'ruler',
+            char1Emotion: 'angry',
+            char1Pose: 'commanding',
+            char2: 'soldier',
+            char2Emotion: 'angry',
+            char2Pose: 'marching',
+            caption: 'Outnumbered armies clashed on the plains of Panipat.'
+          },
+          {
+            bg: 'throne',
+            banner: 'DELHI',
+            duration: 3.5,
+            camera: 'zoomIn',
+            fx: 'sunrays',
+            sfx: 'boom',
+            char1: 'ruler',
+            char1Emotion: 'confident',
+            char1Pose: 'sitting',
+            char2: 'none',
+            char2Emotion: 'confident',
+            char2Pose: 'idle',
+            caption: 'That victory birthed the mighty Mughal Empire.'
+          },
+          {
+            bg: 'corridor',
+            banner: 'LEGACY',
+            duration: 3.0,
+            camera: 'pan',
+            fx: 'dust',
+            sfx: 'none',
+            char1: 'ruler',
+            char1Emotion: 'confident',
+            char1Pose: 'idle',
+            char2: 'none',
+            char2Emotion: 'confident',
+            char2Pose: 'idle',
+            caption: 'For centuries its art and power shaped history.'
+          }
+        ]
+      },
+      blank: {
+        title: 'My History Short',
+        watermark: 'XED',
+        showWatermark: true,
+        showTitleBar: true,
+        highlightColor: '#FFD60A',
+        scenes: [
+          {
+            bg: 'throne',
+            banner: 'INTRO',
+            duration: 3.0,
+            camera: 'zoomIn',
+            fx: 'dust',
+            sfx: 'boom',
+            char1: 'emperor',
+            char1Emotion: 'confident',
+            char1Pose: 'sitting',
+            char2: 'none',
+            char2Emotion: 'confident',
+            char2Pose: 'idle',
+            caption: 'Once upon a time an empire rose to glory.'
+          },
+          {
+            bg: 'warroom',
+            banner: 'TURNING POINT',
+            duration: 3.5,
+            camera: 'zoomIn',
+            fx: 'candle',
+            sfx: 'whoosh',
+            char1: 'emperor',
+            char1Emotion: 'worried',
+            char1Pose: 'talking',
+            char2: 'none',
+            char2Emotion: 'worried',
+            char2Pose: 'idle',
+            caption: 'But inside the palace trouble was brewing.'
+          },
+          {
+            bg: 'ruins',
+            banner: 'THE END',
+            duration: 3.5,
+            camera: 'zoomOut',
+            fx: 'embers',
+            sfx: 'boom',
+            char1: 'barbarian',
+            char1Emotion: 'confident',
+            char1Pose: 'commanding',
+            char2: 'none',
+            char2Emotion: 'sad',
+            char2Pose: 'defeated',
+            caption: 'And history changed forever.'
+          }
+        ]
+      }
+    };
+
+    function deepClone(obj) {
+      return JSON.parse(JSON.stringify(obj));
+    }
+
+    // Application State
+    let project = deepClone(PRESETS.rome);
+    let selectedSceneIndex = 0;
+    let currentTime = 0;
+    let isPlaying = false;
+    let isExporting = false;
+    let lastFrameTs = 0;
+    let lastTriggeredScene = -1;
+    let voiceoverAudio = null;
+    let voiceoverUrl = null;
+    let voiceoverSourceNode = null;
+    let audioCtx = null;
+    let masterGain = null;
+    let exportAudioDest = null;
+    let droneOsc1 = null;
+    let droneOsc2 = null;
+    let droneGain = null;
+    let mediaRecorder = null;
+    let recordedChunks = [];
+
+    // Deterministic Particles (seeded once for silky visuals)
+    const particles = Array.from({ length: 48 }, (_, i) => ({
+      x: ((i * 73) % 100) / 100,
+      y: ((i * 41) % 100) / 100,
+      r: 1.4 + (i % 5) * 0.7,
+      speed: 0.04 + (i % 7) * 0.014,
+      phase: i * 1.13
+    }));
+
+    // DOM Elements
+    const canvas = document.getElementById('stageCanvas');
+    const ctx = canvas.getContext('2d');
+    const presetSelect = document.getElementById('presetSelect');
+    const saveJsonBtn = document.getElementById('saveJsonBtn');
+    const loadJsonInput = document.getElementById('loadJsonInput');
+    const exportBtn = document.getElementById('exportBtn');
+    const statusBanner = document.getElementById('statusBanner');
+    const statusText = document.getElementById('statusText');
+    const exportProgressWrap = document.getElementById('exportProgressWrap');
+    const exportProgressBar = document.getElementById('exportProgressBar');
+    const downloadLink = document.getElementById('downloadLink');
+    const dismissStatusBtn = document.getElementById('dismissStatusBtn');
+    const projectTitleDisplay = document.getElementById('projectTitleDisplay');
+    const sceneIndicator = document.getElementById('sceneIndicator');
+    const sceneCountBadge = document.getElementById('sceneCountBadge');
+    const timeScrubber = document.getElementById('timeScrubber');
+    const currentTimeLabel = document.getElementById('currentTimeLabel');
+    const totalTimeLabel = document.getElementById('totalTimeLabel');
+    const prevSceneBtn = document.getElementById('prevSceneBtn');
+    const playPauseBtn = document.getElementById('playPauseBtn');
+    const nextSceneBtn = document.getElementById('nextSceneBtn');
+    const safeZoneToggle = document.getElementById('safeZoneToggle');
+    const sfxToggle = document.getElementById('sfxToggle');
+    const ttsToggle = document.getElementById('ttsToggle');
+
+    // Editor inputs
+    const editingSceneTitle = document.getElementById('editingSceneTitle');
+    const edCaption = document.getElementById('edCaption');
+    const edBg = document.getElementById('edBg');
+    const edBanner = document.getElementById('edBanner');
+    const edDuration = document.getElementById('edDuration');
+    const edCamera = document.getElementById('edCamera');
+    const edFx = document.getElementById('edFx');
+    const edSfx = document.getElementById('edSfx');
+    const edChar1 = document.getElementById('edChar1');
+    const edChar1Emotion = document.getElementById('edChar1Emotion');
+    const edChar1Pose = document.getElementById('edChar1Pose');
+    const edChar2 = document.getElementById('edChar2');
+    const edChar2Emotion = document.getElementById('edChar2Emotion');
+    const edChar2Pose = document.getElementById('edChar2Pose');
+    const addSceneBtn = document.getElementById('addSceneBtn');
+    const addSceneTimelineBtn = document.getElementById('addSceneTimelineBtn');
+    const dupSceneBtn = document.getElementById('dupSceneBtn');
+    const delSceneBtn = document.getElementById('delSceneBtn');
+    const sceneList = document.getElementById('sceneList');
+
+    // Auto-Script inputs
+    const autoTitle = document.getElementById('autoTitle');
+    const autoScript = document.getElementById('autoScript');
+    const autoTheme = document.getElementById('autoTheme');
+    const autoSecPerWord = document.getElementById('autoSecPerWord');
+    const generateScriptBtn = document.getElementById('generateScriptBtn');
+
+    // Brand inputs
+    const brandTitle = document.getElementById('brandTitle');
+    const brandWatermark = document.getElementById('brandWatermark');
+    const brandHighlight = document.getElementById('brandHighlight');
+    const brandHighlightHex = document.getElementById('brandHighlightHex');
+    const brandQuality = document.getElementById('brandQuality');
+    const brandShowWatermark = document.getElementById('brandShowWatermark');
+    const brandShowTitleBar = document.getElementById('brandShowTitleBar');
+    const voiceoverInput = document.getElementById('voiceoverInput');
+    const voiceoverInfo = document.getElementById('voiceoverInfo');
+    const clearVoiceoverBtn = document.getElementById('clearVoiceoverBtn');
+
+    function showStatus(msg, opts = {}) {
+      statusBanner.classList.remove('hidden');
+      statusText.textContent = msg;
+      if (opts.progress != null) {
+        exportProgressWrap.classList.remove('hidden');
+        exportProgressBar.style.width = `${Math.max(0, Math.min(100, opts.progress))}%`;
+      } else {
+        exportProgressWrap.classList.add('hidden');
+      }
+      if (opts.downloadUrl) {
+        downloadLink.href = opts.downloadUrl;
+        downloadLink.download = opts.downloadName || 'history_short.webm';
+        downloadLink.classList.remove('hidden');
+      } else if (!opts.keepDownload) {
+        downloadLink.classList.add('hidden');
+      }
+    }
+
+    dismissStatusBtn.addEventListener('click', () => statusBanner.classList.add('hidden'));
+
+    // Timeline math
+    function getTotalDuration() {
+      return project.scenes.reduce((acc, s) => acc + Math.max(1.5, Number(s.duration) || 3), 0);
+    }
+
+    function getSceneAtTime(t) {
+      let acc = 0;
+      for (let i = 0; i < project.scenes.length; i++) {
+        const dur = Math.max(1.5, Number(project.scenes[i].duration) || 3);
+        if (t < acc + dur || i === project.scenes.length - 1) {
+          const localT = Math.max(0, Math.min(dur, t - acc));
+          return { index: i, scene: project.scenes[i], localT, dur, progress: dur ? localT / dur : 0, start: acc };
+        }
+        acc += dur;
+      }
+      return { index: 0, scene: project.scenes[0], localT: 0, dur: 3, progress: 0, start: 0 };
+    }
+
+    function getSceneStartTime(idx) {
+      let acc = 0;
+      for (let i = 0; i < idx && i < project.scenes.length; i++) {
+        acc += Math.max(1.5, Number(project.scenes[i].duration) || 3);
+      }
+      return acc;
+    }
+
+    function formatTime(sec) {
+      const s = Math.max(0, sec);
+      const mins = Math.floor(s / 60);
+      const rem = (s % 60).toFixed(1).padStart(4, '0');
+      return `${mins}:${rem}`;
+    }
+
+    // =========================================================================
+    // AUDIO ENGINE (Ambient Drone + Cinematic Hits + Voiceover Routing)
+    // =========================================================================
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        audioCtx = new AC();
+        masterGain = audioCtx.createGain();
+        masterGain.gain.value = 0.7;
+        masterGain.connect(audioCtx.destination);
+        exportAudioDest = audioCtx.createMediaStreamDestination();
+        masterGain.connect(exportAudioDest);
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function startDrone() {
+      if (!sfxToggle.checked) return;
+      const ac = ensureAudioContext();
+      if (!ac || droneOsc1) return;
+      droneGain = ac.createGain();
+      droneGain.gain.setValueAtTime(0.001, ac.currentTime);
+      droneGain.gain.exponentialRampToValueAtTime(0.06, ac.currentTime + 0.5);
+
+      const filter = ac.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 260;
+
+      droneOsc1 = ac.createOscillator();
+      droneOsc1.type = 'sawtooth';
+      droneOsc1.frequency.value = 55; // A1
+      droneOsc2 = ac.createOscillator();
+      droneOsc2.type = 'triangle';
+      droneOsc2.frequency.value = 82.41; // E2
+
+      droneOsc1.connect(filter);
+      droneOsc2.connect(filter);
+      filter.connect(droneGain);
+      droneGain.connect(masterGain);
+
+      droneOsc1.start();
+      droneOsc2.start();
+    }
+
+    function stopDrone() {
+      if (droneOsc1) {
+        try {
+          droneOsc1.stop();
+          droneOsc2.stop();
+        } catch (_) {}
+        droneOsc1 = null;
+        droneOsc2 = null;
+        droneGain = null;
+      }
+    }
+
+    function playTransitionSfx(type) {
+      if (!sfxToggle.checked || type === 'none') return;
+      const ac = ensureAudioContext();
+      if (!ac) return;
+      const now = ac.currentTime;
+      if (type === 'boom') {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(115, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.55);
+        g.gain.setValueAtTime(0.4, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+        osc.connect(g);
+        g.connect(masterGain);
+        osc.start(now);
+        osc.stop(now + 0.7);
+      } else if (type === 'whoosh') {
+        const bufferSize = ac.sampleRate * 0.35;
+        const buf = ac.createBuffer(1, bufferSize, ac.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) data[i] = (Math.random() * 2 - 1) * 0.4;
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const filter = ac.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(280, now);
+        filter.frequency.exponentialRampToValueAtTime(1600, now + 0.18);
+        filter.frequency.exponentialRampToValueAtTime(220, now + 0.34);
+        filter.Q.value = 1.6;
+        const g = ac.createGain();
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.18, now + 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+        src.connect(filter);
+        filter.connect(g);
+        g.connect(masterGain);
+        src.start(now);
+      }
+    }
+
+    function speakCaption(text) {
+      if (!ttsToggle.checked || isExporting || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.rate = 1.08;
+        u.pitch = 0.92;
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
+    }
+
+    function stopSpeech() {
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
+    // =========================================================================
+    // 2D CARTOON VECTOR RENDERER
+    // =========================================================================
+    function roundRectPath(c, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      c.beginPath();
+      c.moveTo(x + rr, y);
+      c.lineTo(x + w - rr, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + rr);
+      c.lineTo(x + w, y + h - rr);
+      c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      c.lineTo(x + rr, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - rr);
+      c.lineTo(x, y + rr);
+      c.quadraticCurveTo(x, y, x + rr, y);
+      c.closePath();
+    }
+
+    function fillStroke(c, fill, stroke = INK, lw = 4) {
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke && lw > 0) {
+        c.strokeStyle = stroke;
+        c.lineWidth = lw;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.stroke();
+      }
+    }
+
+    function drawPillar(c, x, y, w, h, color = '#e9e1cf') {
+      c.beginPath();
+      c.rect(x, y, w, h);
+      fillStroke(c, color, INK, 3.5);
+      // Fluting lines
+      c.strokeStyle = 'rgba(0,0,0,0.16)';
+      c.lineWidth = 2;
+      for (let i = 1; i <= 3; i++) {
+        const lx = x + (w * i) / 4;
+        c.beginPath();
+        c.moveTo(lx, y + 22);
+        c.lineTo(lx, y + h - 24);
+        c.stroke();
+      }
+      // Capital & Base
+      c.fillStyle = '#d8ceb7';
+      c.strokeStyle = INK;
+      c.lineWidth = 3.5;
+      c.fillRect(x - 10, y, w + 20, 22);
+      c.strokeRect(x - 10, y, w + 20, 22);
+      c.fillRect(x - 10, y + h - 24, w + 20, 24);
+      c.strokeRect(x - 10, y + h - 24, w + 20, 24);
+    }
+
+    function drawBanner(c, x, y, text) {
+      if (!text) return;
+      c.save();
+      c.fillStyle = '#9f1d20';
+      c.strokeStyle = INK;
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(x - 76, y - 40);
+      c.lineTo(x + 76, y - 40);
+      c.lineTo(x + 76, y + 72);
+      c.lineTo(x, y + 102);
+      c.lineTo(x - 76, y + 72);
+      c.closePath();
+      c.fill();
+      c.stroke();
+
+      // Inner gold border
+      c.strokeStyle = '#e5b83b';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(x - 66, y - 32);
+      c.lineTo(x + 66, y - 32);
+      c.lineTo(x + 66, y + 64);
+      c.lineTo(x, y + 89);
+      c.lineTo(x - 66, y + 64);
+      c.closePath();
+      c.stroke();
+
+      c.fillStyle = '#f8d262';
+      c.font = `900 ${text.length > 7 ? 24 : 34}px "Arial Black", Impact, sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.strokeStyle = '#40100a';
+      c.lineWidth = 4;
+      c.strokeText(text.toUpperCase(), x, y + 26);
+      c.fillText(text.toUpperCase(), x, y + 26);
+      c.restore();
+    }
+
+    function drawThroneBase(c, cx, cy) {
+      // Stepped stone dais
+      c.beginPath();
+      c.rect(cx - 175, cy + 165, 350, 32);
+      fillStroke(c, '#c7b89c', INK, 4);
+      c.beginPath();
+      c.rect(cx - 140, cy + 135, 280, 30);
+      fillStroke(c, '#ded2ba', INK, 4);
+
+      // Backrest outer gold arch
+      c.beginPath();
+      c.moveTo(cx - 102, cy + 60);
+      c.lineTo(cx - 102, cy - 135);
+      c.quadraticCurveTo(cx, cy - 220, cx + 102, cy - 135);
+      c.lineTo(cx + 102, cy + 60);
+      c.closePath();
+      fillStroke(c, '#e8b525', INK, 4.5);
+
+      // Sunburst red velvet inside backrest
+      c.save();
+      c.beginPath();
+      c.moveTo(cx - 84, cy + 50);
+      c.lineTo(cx - 84, cy - 126);
+      c.quadraticCurveTo(cx, cy - 196, cx + 84, cy - 126);
+      c.lineTo(cx + 84, cy + 50);
+      c.closePath();
+      c.fillStyle = '#991b22';
+      c.fill();
+      c.clip();
+
+      // Radial sunburst rays
+      c.fillStyle = '#b4232a';
+      for (let i = 0; i < 12; i++) {
+        const a0 = (i * Math.PI * 2) / 12;
+        const a1 = a0 + Math.PI / 12;
+        c.beginPath();
+        c.moveTo(cx, cy - 40);
+        c.lineTo(cx + Math.cos(a0) * 270, cy - 40 + Math.sin(a0) * 270);
+        c.lineTo(cx + Math.cos(a1) * 270, cy - 40 + Math.sin(a1) * 270);
+        c.closePath();
+        c.fill();
+      }
+      c.restore();
+
+      // Outline inner velvet
+      c.beginPath();
+      c.moveTo(cx - 84, cy + 50);
+      c.lineTo(cx - 84, cy - 126);
+      c.quadraticCurveTo(cx, cy - 196, cx + 84, cy - 126);
+      c.lineTo(cx + 84, cy + 50);
+      c.closePath();
+      c.strokeStyle = INK;
+      c.lineWidth = 3.5;
+      c.stroke();
+
+      // Top gold emblem circle (sits above seated emperor's head)
+      c.beginPath();
+      c.arc(cx, cy - 146, 17, 0, Math.PI * 2);
+      fillStroke(c, '#f3c63d', INK, 3.5);
+    }
+
+    function drawThroneSeatFront(c, cx, cy) {
+      // Lower throne front box
+      roundRectPath(c, cx - 106, cy + 55, 212, 82, 6);
+      fillStroke(c, '#e8b525', INK, 4.5);
+
+      // Decorative recessed gold panel
+      roundRectPath(c, cx - 84, cy + 72, 168, 48, 4);
+      fillStroke(c, '#cc9a19', INK, 3);
+
+      // Side armrests
+      roundRectPath(c, cx - 122, cy + 28, 32, 34, 6);
+      fillStroke(c, '#f0c237', INK, 4);
+      roundRectPath(c, cx + 90, cy + 28, 32, 34, 6);
+      fillStroke(c, '#f0c237', INK, 4);
+    }
+
+    function drawBackground(c, scene, globalT, localT) {
+      const bg = scene.bg || 'throne';
+
+      if (bg === 'throne') {
+        const g = c.createLinearGradient(0, 0, 0, BASE_H);
+        g.addColorStop(0, '#c89d3c');
+        g.addColorStop(0.45, '#f0dfb4');
+        g.addColorStop(0.68, '#d2b783');
+        g.addColorStop(1, '#7a5a38');
+        c.fillStyle = g;
+        c.fillRect(0, 0, BASE_W, BASE_H);
+
+        // Soft glowing skylight halo behind banner
+        const halo = c.createRadialGradient(270, 210, 30, 270, 210, 300);
+        halo.addColorStop(0, 'rgba(255, 244, 184, 0.72)');
+        halo.addColorStop(1, 'rgba(255, 244, 184, 0)');
+        c.fillStyle = halo;
+        c.fillRect(0, 0, BASE_W, 560);
+
+        // Floor
+        c.fillStyle = '#8c6946';
+        c.strokeStyle = INK;
+        c.lineWidth = 4;
+        c.fillRect(0, 680, BASE_W, 280);
+        c.beginPath();
+        c.moveTo(0, 680);
+        c.lineTo(BASE_W, 680);
+        c.stroke();
+        c.strokeStyle = 'rgba(0,0,0,0.22)';
+        c.lineWidth = 2;
+        for (let i = -2; i <= 4; i++) {
+          c.beginPath();
+          c.moveTo(270 + i * 55, 680);
+          c.lineTo(270 + i * 165, 960);
+          c.stroke();
+        }
+
+        // Pillars (back & foreground sides)
+        drawPillar(c, 18, 120, 64, 590, '#e3d9c3');
+        drawPillar(c, 458, 120, 64, 590, '#e3d9c3');
+        drawPillar(c, 120, 210, 44, 480, '#d6c9ae');
+        drawPillar(c, 376, 210, 44, 480, '#d6c9ae');
+
+        // Banner
+        drawBanner(c, 270, 170, scene.banner || 'SPQR');
+
+        // Throne backrest drawn in background layer
+        drawThroneBase(c, 270, 520);
+      } else if (bg === 'warroom') {
+        const g = c.createLinearGradient(0, 0, 0, BASE_H);
+        g.addColorStop(0, '#131d36');
+        g.addColorStop(0.55, '#25355a');
+        g.addColorStop(1, '#10182a');
+        c.fillStyle = g;
+        c.fillRect(0, 0, BASE_W, BASE_H);
+
+        // Arched night window on left
+        c.save();
+        c.beginPath();
+        c.moveTo(64, 340);
+        c.lineTo(64, 215);
+        c.arc(109, 215, 45, Math.PI, 0, false);
+        c.lineTo(154, 340);
+        c.closePath();
+        fillStroke(c, '#0b1020', '#3d4f78', 5);
+        c.clip();
+        // Moon
+        c.fillStyle = '#fef0c7';
+        c.beginPath();
+        c.arc(124, 222, 18, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#0b1020';
+        c.beginPath();
+        c.arc(132, 217, 15, 0, Math.PI * 2);
+        c.fill();
+        // Window frame cross
+        c.strokeStyle = '#3d4f78';
+        c.lineWidth = 5;
+        c.beginPath();
+        c.moveTo(109, 170);
+        c.lineTo(109, 340);
+        c.moveTo(64, 265);
+        c.lineTo(154, 265);
+        c.stroke();
+        c.restore();
+
+        // Subtle stone wall bricks
+        c.strokeStyle = 'rgba(255,255,255,0.04)';
+        c.lineWidth = 2;
+        for (let r = 0; r < 10; r++) {
+          const y = 100 + r * 54;
+          c.beginPath();
+          c.moveTo(0, y);
+          c.lineTo(BASE_W, y);
+          c.stroke();
+        }
+
+        // Flickering candlelight ambient glow on right wall
+        const flicker = Math.sin(globalT * 14) * 0.06 + Math.sin(globalT * 23) * 0.04;
+        const glow = c.createRadialGradient(418, 498, 12, 418, 498, 250 + flicker * 80);
+        glow.addColorStop(0, `rgba(255, 198, 92, ${0.58 + flicker})`);
+        glow.addColorStop(0.45, `rgba(255, 145, 50, ${0.22 + flicker * 0.5})`);
+        glow.addColorStop(1, 'rgba(255, 145, 50, 0)');
+        c.fillStyle = glow;
+        c.fillRect(0, 0, BASE_W, BASE_H);
+
+        // Floor behind table
+        c.fillStyle = '#0e1424';
+        c.fillRect(0, 620, BASE_W, 340);
+      } else if (bg === 'map') {
+        // Aged parchment map
+        const g = c.createRadialGradient(270, 460, 40, 270, 460, 620);
+        g.addColorStop(0, '#ead8b2');
+        g.addColorStop(1, '#b8945e');
+        c.fillStyle = g;
+        c.fillRect(0, 0, BASE_W, BASE_H);
+
+        // Sea region
+        c.save();
+        roundRectPath(c, 34, 150, 472, 600, 16);
+        fillStroke(c, '#7ca5b8', INK, 5);
+        c.clip();
+
+        // Stylized sea wave lines
+        c.strokeStyle = 'rgba(255,255,255,0.22)';
+        c.lineWidth = 2;
+        for (let i = 0; i < 14; i++) {
+          const wy = 190 + i * 42;
+          const shift = Math.sin(globalT * 1.2 + i) * 10;
+          c.beginPath();
+          c.moveTo(40 + shift, wy);
+          c.quadraticCurveTo(180 + shift, wy - 8, 320 + shift, wy);
+          c.quadraticCurveTo(430 + shift, wy + 8, 520 + shift, wy);
+          c.stroke();
+        }
+
+        // Europe / Northern landmass
+        c.beginPath();
+        c.moveTo(20, 140);
+        c.lineTo(520, 140);
+        c.lineTo(520, 430);
+        c.quadraticCurveTo(430, 400, 395, 445);
+        c.quadraticCurveTo(340, 405, 300, 465);
+        c.quadraticCurveTo(255, 505, 225, 435);
+        c.quadraticCurveTo(160, 455, 110, 415);
+        c.lineTo(20, 460);
+        c.closePath();
+        fillStroke(c, '#d8c292', INK, 4);
+
+        // Expanding / contested crimson empire overlay
+        const expand = Math.min(1, localT / Math.max(1.5, scene.duration * 0.7));
+        c.beginPath();
+        c.ellipse(270, 420, 80 + expand * 155, 65 + expand * 135, -0.1, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(182, 42, 42, 0.36)';
+        c.fill();
+        c.setLineDash([10, 6]);
+        c.strokeStyle = '#9f1d20';
+        c.lineWidth = 4;
+        c.stroke();
+        c.setLineDash([]);
+
+        // North Africa / Southern landmass
+        c.beginPath();
+        c.moveTo(20, 560);
+        c.quadraticCurveTo(170, 520, 300, 575);
+        c.quadraticCurveTo(430, 540, 520, 585);
+        c.lineTo(520, 770);
+        c.lineTo(20, 770);
+        c.closePath();
+        fillStroke(c, '#cfa870', INK, 4);
+
+        // Animated invasion arrows
+        const arrowProg = (localT * 0.8) % 1;
+        drawMapArrow(c, 85, 240, 215, 390, arrowProg);
+        drawMapArrow(c, 455, 250, 325, 395, (arrowProg + 0.3) % 1);
+        drawMapArrow(c, 265, 210, 270, 360, (arrowProg + 0.6) % 1);
+
+        // Capital marker dot (Rome / Delhi)
+        const pulse = 1 + Math.sin(globalT * 6) * 0.28;
+        c.beginPath();
+        c.arc(270, 415, 11 * pulse, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(255, 214, 10, 0.45)';
+        c.fill();
+        c.beginPath();
+        c.arc(270, 415, 7, 0, Math.PI * 2);
+        fillStroke(c, '#ffd60a', INK, 2.5);
+
+        // Compass rose
+        c.save();
+        c.translate(102, 665);
+        c.beginPath();
+        c.arc(0, 0, 30, 0, Math.PI * 2);
+        fillStroke(c, 'rgba(244,230,196,0.88)', INK, 2.5);
+        c.fillStyle = '#9f1d20';
+        c.beginPath();
+        c.moveTo(0, -24); c.lineTo(7, 0); c.lineTo(0, 24); c.lineTo(-7, 0); c.closePath();
+        c.fill();
+        c.fillStyle = INK;
+        c.font = 'bold 12px serif';
+        c.textAlign = 'center';
+        c.fillText('N', 0, -34);
+        c.restore();
+        c.restore();
+
+        // Wooden scroll rods top & bottom
+        roundRectPath(c, 22, 134, 496, 28, 12);
+        fillStroke(c, '#6b4226', INK, 4);
+        roundRectPath(c, 22, 738, 496, 28, 12);
+        fillStroke(c, '#6b4226', INK, 4);
+      } else if (bg === 'battle') {
+        const g = c.createLinearGradient(0, 0, 0, BASE_H);
+        g.addColorStop(0, '#3a1b1f');
+        g.addColorStop(0.42, '#a63e26');
+        g.addColorStop(0.68, '#e37e32');
+        g.addColorStop(1, '#4d2b1b');
+        c.fillStyle = g;
+        c.fillRect(0, 0, BASE_W, BASE_H);
+
+        // Setting sun / smoky glow
+        c.beginPath();
+        c.arc(270, 420, 95, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(255, 220, 128, 0.42)';
+        c.fill();
+
+        // Distant aqueduct silhouette
+        c.fillStyle = '#381e1a';
+        c.fillRect(0, 415, 540, 14);
+        for (let i = 0; i < 8; i++) {
+          const ax = i * 74;
+          c.fillRect(ax, 428, 16, 120);
+          c.beginPath();
+          c.arc(ax + 45, 444, 29, Math.PI, 0, false);
+          c.lineWidth = 10;
+          c.strokeStyle = '#381e1a';
+          c.stroke();
+        }
+
+        // Rolling hills
+        c.beginPath();
+        c.moveTo(0, 565);
+        c.quadraticCurveTo(145, 490, 290, 555);
+        c.quadraticCurveTo(420, 495, 540, 545);
+        c.lineTo(540, 960);
+        c.lineTo(0, 960);
+        c.closePath();
+        fillStroke(c, '#5d3421', INK, 4);
+
+        // Foreground dirt battlefield
+        c.beginPath();
+        c.moveTo(0, 645);
+        c.quadraticCurveTo(260, 610, 540, 650);
+        c.lineTo(540, 960);
+        c.lineTo(0, 960);
+        c.closePath();
+        fillStroke(c, '#472818', INK, 4);
+
+        // Distant spears silhouette
+        c.strokeStyle = '#2a160f';
+        c.lineWidth = 3;
+        for (let i = 0; i < 16; i++) {
+          const sx = 24 + i * 33;
+          const sway = Math.sin(globalT * 2 + i) * 3;
+          c.beginPath();
+          c.moveTo(sx, 600);
+          c.lineTo(sx + sway, 520 + (i % 3) * 14);
+          c.stroke();
+        }
+
+        // Animated billowing smoke clouds
+        for (let i = 0; i < 5; i++) {
+          const cx = ((i * 130 + globalT * 24) % 680) - 70;
+          const cy = 270 + (i % 2) * 55;
+          c.fillStyle = 'rgba(28, 18, 18, 0.25)';
+          c.beginPath();
+          c.arc(cx, cy, 52 + (i % 3) * 16, 0, Math.PI * 2);
+          c.fill();
+        }
+      } else if (bg === 'ruins') {
+        const g = c.createLinearGradient(0, 0, 0, BASE_H);
+        g.addColorStop(0, '#161423');
+        g.addColorStop(0.5, '#462121');
+        g.addColorStop(0.75, '#b84b1e');
+        g.addColorStop(1, '#261816');
+        c.fillStyle = g;
+        c.fillRect(0, 0, BASE_W, BASE_H);
+
+        // Animated fires behind ruins
+        const f1 = Math.sin(globalT * 11) * 12;
+        const f2 = Math.cos(globalT * 9) * 10;
+        drawFlame(c, 125, 585, 55, 115 + f1);
+        drawFlame(c, 420, 595, 65, 130 + f2);
+
+        // Cracked columns
+        drawBrokenPillar(c, 55, 310, 58, 340, '#968b7c');
+        drawBrokenPillar(c, 425, 390, 56, 260, '#857b6e');
+        drawBrokenPillar(c, 170, 440, 44, 210, '#786d60');
+        drawBrokenPillar(c, 330, 355, 44, 295, '#786d60');
+
+        // Rubble ground
+        c.beginPath();
+        c.moveTo(0, 635);
+        c.lineTo(130, 618);
+        c.lineTo(270, 642);
+        c.lineTo(410, 615);
+        c.lineTo(540, 638);
+        c.lineTo(540, 960);
+        c.lineTo(0, 960);
+        c.closePath();
+        fillStroke(c, '#322422', INK, 4);
+      } else {
+        // corridor
+        const g = c.createLinearGradient(0, 0, 0, BASE_H);
+        g.addColorStop(0, '#4f3a29');
+        g.addColorStop(0.55, '#b6976c');
+        g.addColorStop(1, '#614229');
+        c.fillStyle = g;
+        c.fillRect(0, 0, BASE_W, BASE_H);
+
+        // Perspective ceiling & walls
+        c.beginPath();
+        c.moveTo(0, 120); c.lineTo(145, 290); c.lineTo(145, 595); c.lineTo(0, 740); c.closePath();
+        fillStroke(c, '#d7c39d', INK, 4);
+        c.beginPath();
+        c.moveTo(540, 120); c.lineTo(395, 290); c.lineTo(395, 595); c.lineTo(540, 740); c.closePath();
+        fillStroke(c, '#d7c39d', INK, 4);
+
+        // Far archway
+        c.beginPath();
+        c.moveTo(195, 595);
+        c.lineTo(195, 385);
+        c.arc(270, 385, 75, Math.PI, 0, false);
+        c.lineTo(345, 595);
+        c.closePath();
+        fillStroke(c, '#5f4632', INK, 4);
+
+        // Floor
+        c.beginPath();
+        c.rect(0, 595, BASE_W, 365);
+        fillStroke(c, '#d8ccb0', INK, 4);
+
+        // Royal red carpet runner
+        c.beginPath();
+        c.moveTo(205, 595);
+        c.lineTo(335, 595);
+        c.lineTo(430, 960);
+        c.lineTo(110, 960);
+        c.closePath();
+        fillStroke(c, '#9f1d20', INK, 4);
+
+        // Gold carpet stripes
+        c.strokeStyle = '#e8b525';
+        c.lineWidth = 6;
+        c.beginPath();
+        c.moveTo(220, 595); c.lineTo(132, 960);
+        c.moveTo(320, 595); c.lineTo(408, 960);
+        c.stroke();
+
+        drawPillar(c, 58, 170, 50, 520, '#e8dcc1');
+        drawPillar(c, 432, 170, 50, 520, '#e8dcc1');
+      }
+    }
+
+    function drawBrokenPillar(c, x, y, w, h, color) {
+      c.beginPath();
+      c.moveTo(x, y + h);
+      c.lineTo(x, y + 25);
+      c.lineTo(x + w * 0.25, y);
+      c.lineTo(x + w * 0.55, y + 22);
+      c.lineTo(x + w * 0.85, y + 6);
+      c.lineTo(x + w, y + 32);
+      c.lineTo(x + w, y + h);
+      c.closePath();
+      fillStroke(c, color, INK, 4);
+      c.strokeStyle = 'rgba(0,0,0,0.22)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(x + w * 0.32, y + 30);
+      c.lineTo(x + w * 0.42, y + 90);
+      c.stroke();
+    }
+
+    function drawFlame(c, cx, baseY, w, h) {
+      c.beginPath();
+      c.moveTo(cx - w / 2, baseY);
+      c.quadraticCurveTo(cx - w * 0.55, baseY - h * 0.55, cx, baseY - h);
+      c.quadraticCurveTo(cx + w * 0.55, baseY - h * 0.55, cx + w / 2, baseY);
+      c.closePath();
+      c.fillStyle = '#f97316';
+      c.fill();
+
+      c.beginPath();
+      c.moveTo(cx - w * 0.26, baseY);
+      c.quadraticCurveTo(cx - w * 0.28, baseY - h * 0.45, cx, baseY - h * 0.68);
+      c.quadraticCurveTo(cx + w * 0.28, baseY - h * 0.45, cx + w * 0.26, baseY);
+      c.closePath();
+      c.fillStyle = '#fde047';
+      c.fill();
+    }
+
+    function drawMapArrow(c, x1, y1, x2, y2, t) {
+      const ex = x1 + (x2 - x1) * t;
+      const ey = y1 + (y2 - y1) * t;
+      c.save();
+      c.strokeStyle = '#7f1d1d';
+      c.lineWidth = 7;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(x1, y1);
+      c.lineTo(ex, ey);
+      c.stroke();
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      c.translate(ex, ey);
+      c.rotate(ang);
+      c.fillStyle = '#9f1d20';
+      c.strokeStyle = INK;
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.moveTo(12, 0);
+      c.lineTo(-10, -10);
+      c.lineTo(-10, 10);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      c.restore();
+    }
+
+    function drawWarRoomTableForeground(c, globalT) {
+      // Table Top surface (angled perspective)
+      c.beginPath();
+      c.moveTo(48, 560);
+      c.lineTo(492, 560);
+      c.lineTo(525, 650);
+      c.lineTo(15, 650);
+      c.closePath();
+      fillStroke(c, '#9a683a', INK, 4.5);
+
+      // Map parchment on table
+      c.beginPath();
+      c.moveTo(86, 568);
+      c.lineTo(445, 568);
+      c.lineTo(468, 638);
+      c.lineTo(64, 638);
+      c.closePath();
+      fillStroke(c, '#efe1b9', INK, 3.5);
+
+      // Faint map contour line
+      c.strokeStyle = 'rgba(104, 77, 46, 0.35)';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(115, 608);
+      c.quadraticCurveTo(215, 578, 305, 610);
+      c.quadraticCurveTo(370, 628, 430, 588);
+      c.stroke();
+
+      // Red war marker pins with gentle pulse
+      const pins = [
+        [152, 600], [202, 622], [242, 594],
+        [312, 620], [344, 590], [385, 612]
+      ];
+      pins.forEach(([px, py], idx) => {
+        const pulse = Math.sin(globalT * 5 + idx) * 2;
+        c.beginPath();
+        c.arc(px, py, 9 + Math.max(0, pulse), 0, Math.PI * 2);
+        c.fillStyle = 'rgba(220, 38, 38, 0.25)';
+        c.fill();
+        c.beginPath();
+        c.arc(px, py, 7, 0, Math.PI * 2);
+        fillStroke(c, '#d62828', INK, 2.5);
+      });
+
+      // Candle sitting on right corner of table
+      roundRectPath(c, 408, 496, 20, 74, 4);
+      fillStroke(c, '#f8f2e0', INK, 3.5);
+      // Flame
+      const flk = Math.sin(globalT * 18) * 3;
+      drawFlame(c, 418, 496, 18, 34 + flk);
+
+      // Wooden Table Front Face (cleanly occludes character's legs!)
+      c.beginPath();
+      c.rect(15, 650, 510, 310);
+      fillStroke(c, '#7a4d28', INK, 4.5);
+
+      // Wood plank lines
+      c.strokeStyle = 'rgba(0,0,0,0.22)';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(15, 725); c.lineTo(525, 725);
+      c.moveTo(15, 815); c.lineTo(525, 815);
+      c.stroke();
+    }
+
+    function drawCharacter(c, type, emotion, pose, x, y, scale, globalT, localT) {
+      if (!type || type === 'none') return;
+      c.save();
+
+      // Breathing, shaking, marching, defeated slide-out
+      let ox = 0;
+      let oy = Math.sin(globalT * 3.1 + x * 0.01) * 3.5;
+      let rot = 0;
+      let alpha = 1;
+
+      if (pose === 'panic') {
+        ox = Math.sin(globalT * 38) * 4;
+        oy += Math.abs(Math.sin(globalT * 14)) * -4;
+      } else if (pose === 'marching') {
+        oy = Math.abs(Math.sin(globalT * 7.5)) * -8;
+        rot = Math.sin(globalT * 7.5) * 0.03;
+      } else if (pose === 'defeated') {
+        // Smooth exit slide instead of clipping underneath throne!
+        const slide = Math.min(1, localT * 0.55);
+        ox = slide * 135;
+        oy += slide * 18;
+        rot = 0.14 * slide;
+        alpha = Math.max(0.15, 1 - slide * 0.72);
+      }
+
+      c.globalAlpha = alpha;
+      c.translate(x + ox, y + oy);
+      c.rotate(rot);
+      c.scale(scale, scale);
+
+      // Shadow ellipse on floor when not sitting
+      if (pose !== 'sitting') {
+        c.fillStyle = 'rgba(0,0,0,0.24)';
+        c.beginPath();
+        c.ellipse(0, 128, 48, 12, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // Color palette per archetype
+      const palettes = {
+        emperor: { robe: '#6b2fb3', trim: '#e8b525', sash: '#f0c237', skin: '#f3c69f', hair: '#4a2e1b' },
+        barbarian: { robe: '#6a442c', trim: '#3e2718', sash: '#9c6c46', skin: '#e8b48e', hair: '#57361e' },
+        soldier: { robe: '#b02727', trim: '#8c929a', sash: '#5c3c20', skin: '#efc098', hair: '#3b2618' },
+        senator: { robe: '#f4efe2', trim: '#a61f24', sash: '#a61f24', skin: '#f2c49c', hair: '#6c6c70' },
+        ruler: { robe: '#0f6a5f', trim: '#e8b525', sash: '#c48f1f', skin: '#dfac80', hair: '#211812' }
+      };
+      const pal = palettes[type] || palettes.emperor;
+
+      // Legs / Feet (skip if sitting behind throne front)
+      if (pose !== 'sitting') {
+        const legSwing = pose === 'marching' ? Math.sin(globalT * 7.5) * 14 : 0;
+        // Left leg
+        roundRectPath(c, -22, 66, 16, 52 + legSwing * 0.25, 6);
+        fillStroke(c, pal.skin, INK, 3.8);
+        // Right leg
+        roundRectPath(c, 6, 66, 16, 52 - legSwing * 0.25, 6);
+        fillStroke(c, pal.skin, INK, 3.8);
+        // Sandals/Boots
+        const bootColor = type === 'barbarian' || type === 'soldier' ? '#3d2415' : '#5e3422';
+        roundRectPath(c, -26, 110 + legSwing * 0.25, 24, 15, 5);
+        fillStroke(c, bootColor, INK, 3.5);
+        roundRectPath(c, 2, 110 - legSwing * 0.25, 24, 15, 5);
+        fillStroke(c, bootColor, INK, 3.5);
+      }
+
+      // Torso / Robe (rounded shoulders drawn BEFORE arms so arms attach cleanly)
+      c.beginPath();
+      c.moveTo(-34, -46);
+      c.quadraticCurveTo(-48, -46, -48, -28);
+      c.lineTo(-52, 82);
+      c.lineTo(52, 82);
+      c.lineTo(48, -28);
+      c.quadraticCurveTo(48, -46, 34, -46);
+      c.closePath();
+      fillStroke(c, pal.robe, INK, 4.2);
+
+      // Center trim / armor details
+      if (type === 'emperor' || type === 'ruler') {
+        c.fillStyle = pal.trim;
+        c.strokeStyle = INK;
+        c.lineWidth = 3.2;
+        c.fillRect(-13, -44, 26, 124);
+        c.strokeRect(-13, -44, 26, 124);
+        // Bottom hem
+        c.fillRect(-51, 68, 102, 14);
+        c.strokeRect(-51, 68, 102, 14);
+      } else if (type === 'senator') {
+        c.beginPath();
+        c.moveTo(-36, -44);
+        c.lineTo(-12, -44);
+        c.lineTo(46, 52);
+        c.lineTo(42, 74);
+        c.closePath();
+        fillStroke(c, pal.sash, INK, 3.2);
+      } else if (type === 'soldier') {
+        // Armor plate bands
+        roundRectPath(c, -38, -42, 76, 54, 8);
+        fillStroke(c, '#b0b6bf', INK, 3.5);
+        c.strokeStyle = INK;
+        c.lineWidth = 3;
+        c.beginPath();
+        c.moveTo(-37, -24); c.lineTo(37, -24);
+        c.moveTo(-37, -6); c.lineTo(37, -6);
+        c.stroke();
+        // Leather belt
+        c.fillStyle = '#5c3c20';
+        c.fillRect(-43, 14, 86, 14);
+        c.strokeRect(-43, 14, 86, 14);
+      } else if (type === 'barbarian') {
+        // Fur shoulders
+        c.beginPath();
+        c.ellipse(0, -38, 48, 17, 0, 0, Math.PI * 2);
+        fillStroke(c, '#8c6b4d', INK, 3.8);
+        // Crossed leather belt
+        c.fillStyle = '#3e2718';
+        c.strokeStyle = INK;
+        c.lineWidth = 3;
+        c.fillRect(-46, 12, 92, 14);
+        c.strokeRect(-46, 12, 92, 14);
+        // Gold buckle
+        c.beginPath();
+        c.rect(-10, 10, 20, 18);
+        fillStroke(c, '#d8b24c', INK, 2.5);
+      }
+
+      // Arms (in front of torso, angled cleanly outward from shoulder joints)
+      const armWave = pose === 'talking' ? -0.35 + Math.sin(globalT * 9) * 0.25 :
+                      pose === 'commanding' ? -0.92 + Math.sin(globalT * 3) * 0.08 :
+                      pose === 'panic' ? -1.18 + Math.sin(globalT * 24) * 0.14 :
+                      -0.22;
+
+      // Left arm
+      c.save();
+      c.translate(-42, -30);
+      c.rotate(pose === 'panic' ? -armWave : (pose === 'defeated' ? 0.12 : 0.24));
+      roundRectPath(c, -12, -4, 22, 62, 10);
+      fillStroke(c, pal.robe, INK, 3.8);
+      c.beginPath(); c.arc(-1, 60, 11, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.5);
+      // Optional shield for soldier
+      if (type === 'soldier') {
+        roundRectPath(c, -26, 20, 38, 66, 8);
+        fillStroke(c, '#a81f24', INK, 3.8);
+        c.beginPath(); c.arc(-7, 53, 9, 0, Math.PI * 2); fillStroke(c, '#e8b525', INK, 2.5);
+      }
+      c.restore();
+
+      // Right arm
+      c.save();
+      c.translate(42, -30);
+      c.rotate(pose === 'defeated' ? -0.12 : armWave);
+      roundRectPath(c, -10, -4, 22, 62, 10);
+      fillStroke(c, pal.robe, INK, 3.8);
+      c.beginPath(); c.arc(1, 60, 11, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.5);
+      // Sword for barbarian, spear for soldier, scroll for senator
+      if (type === 'barbarian') {
+        c.save();
+        c.translate(4, 62);
+        c.rotate(0.45);
+        roundRectPath(c, -5, -72, 10, 68, 3);
+        fillStroke(c, '#c7ccd4', INK, 3);
+        roundRectPath(c, -14, -6, 28, 9, 3);
+        fillStroke(c, '#8c6239', INK, 3);
+        c.restore();
+      } else if (type === 'soldier') {
+        c.save();
+        c.translate(6, 52);
+        c.fillStyle = '#5c3c20';
+        c.strokeStyle = INK;
+        c.lineWidth = 3;
+        c.fillRect(-3, -110, 6, 145);
+        c.strokeRect(-3, -110, 6, 145);
+        c.beginPath(); c.moveTo(0, -132); c.lineTo(10, -108); c.lineTo(-10, -108); c.closePath();
+        fillStroke(c, '#cfd4da', INK, 3);
+        c.restore();
+      } else if (type === 'senator') {
+        roundRectPath(c, -10, 52, 24, 14, 6);
+        fillStroke(c, '#f2e2b8', INK, 3);
+      }
+      c.restore();
+
+      // Ears
+      c.beginPath(); c.arc(-50, -98, 10, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.5);
+      c.beginPath(); c.arc(50, -98, 10, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.5);
+
+      // Head
+      c.beginPath();
+      c.ellipse(0, -102, 50, 48, 0, 0, Math.PI * 2);
+      fillStroke(c, pal.skin, INK, 4.2);
+
+      // Hair & Beard / Headgear
+      if (type === 'barbarian') {
+        // Shaggy hair above forehead (keeps eyebrows/eyes completely clear)
+        c.beginPath();
+        c.arc(0, -118, 50, Math.PI * 1.04, Math.PI * 1.96, false);
+        c.lineTo(48, -106);
+        c.lineTo(34, -124);
+        c.lineTo(14, -120);
+        c.lineTo(0, -130);
+        c.lineTo(-16, -120);
+        c.lineTo(-34, -125);
+        c.lineTo(-48, -106);
+        c.closePath();
+        fillStroke(c, pal.hair, INK, 3.8);
+        // Lower chin beard framing mouth clearly
+        c.beginPath();
+        c.moveTo(-45, -88);
+        c.quadraticCurveTo(-34, -46, 0, -44);
+        c.quadraticCurveTo(34, -46, 45, -88);
+        c.quadraticCurveTo(36, -64, 18, -62);
+        c.quadraticCurveTo(0, -58, -18, -62);
+        c.quadraticCurveTo(-36, -64, -45, -88);
+        c.closePath();
+        fillStroke(c, pal.hair, INK, 3.5);
+      } else if (type === 'emperor') {
+        // Neat hair bangs
+        c.beginPath();
+        c.arc(0, -112, 49, Math.PI * 1.05, Math.PI * 1.95, false);
+        c.lineTo(24, -124); c.lineTo(6, -112); c.lineTo(-10, -126); c.lineTo(-28, -114);
+        c.closePath();
+        fillStroke(c, pal.hair, INK, 3.5);
+        // Green laurel wreath
+        for (let i = -3; i <= 3; i++) {
+          c.save();
+          const a = i * 0.28;
+          c.translate(Math.sin(a) * 46, -138 + Math.abs(i) * 5.5);
+          c.rotate(a * 1.2);
+          c.beginPath();
+          c.ellipse(0, 0, 10, 6, 0, 0, Math.PI * 2);
+          fillStroke(c, '#3e9c49', INK, 2.8);
+          c.restore();
+        }
+        // Center gold medallion
+        c.beginPath(); c.arc(0, -142, 7.5, 0, Math.PI * 2); fillStroke(c, '#f3c63d', INK, 2.5);
+      } else if (type === 'soldier') {
+        // Plume crest
+        c.beginPath();
+        c.ellipse(0, -162, 34, 20, 0, Math.PI, 0, false);
+        fillStroke(c, '#d62828', INK, 3.5);
+        // Helmet bowl
+        c.beginPath();
+        c.arc(0, -114, 52, Math.PI, 0, false);
+        c.lineTo(56, -110); c.lineTo(-56, -110); c.closePath();
+        fillStroke(c, '#9ba2ab', INK, 4);
+        // Cheek guards
+        roundRectPath(c, -52, -108, 16, 36, 5); fillStroke(c, '#9ba2ab', INK, 3.2);
+        roundRectPath(c, 36, -108, 16, 36, 5); fillStroke(c, '#9ba2ab', INK, 3.2);
+      } else if (type === 'ruler') {
+        // Royal turban
+        c.beginPath();
+        c.ellipse(0, -134, 56, 30, 0, 0, Math.PI * 2);
+        fillStroke(c, '#f4efe2', INK, 4);
+        c.beginPath();
+        c.moveTo(-48, -124); c.quadraticCurveTo(0, -158, 48, -124);
+        c.strokeStyle = '#e8b525'; c.lineWidth = 4; c.stroke();
+        // Jewel & feather
+        c.beginPath(); c.moveTo(0, -152); c.quadraticCurveTo(18, -185, 4, -196); c.quadraticCurveTo(-8, -178, 0, -152);
+        fillStroke(c, '#e11d48', INK, 2.8);
+        c.beginPath(); c.arc(0, -142, 9, 0, Math.PI * 2); fillStroke(c, '#f3c63d', INK, 2.8);
+        // Royal mustache
+        c.strokeStyle = pal.hair; c.lineWidth = 5; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(-18, -80); c.quadraticCurveTo(-6, -88, 0, -82); c.quadraticCurveTo(6, -88, 18, -80); c.stroke();
+      } else {
+        // Senator neat grey hair
+        c.beginPath();
+        c.arc(0, -114, 49, Math.PI, 0, false);
+        c.lineTo(44, -114); c.lineTo(-44, -114); c.closePath();
+        fillStroke(c, pal.hair, INK, 3.5);
+      }
+
+      // Eyes (with blinking!)
+      const blink = Math.sin(globalT * 2.2 + x) > 0.96;
+      const eyeY = -102;
+      if (blink) {
+        c.strokeStyle = INK; c.lineWidth = 3.5;
+        c.beginPath();
+        c.moveTo(-25, eyeY); c.lineTo(-9, eyeY);
+        c.moveTo(9, eyeY); c.lineTo(25, eyeY);
+        c.stroke();
+      } else {
+        const er = emotion === 'shocked' ? 11.5 : 9.5;
+        c.beginPath(); c.arc(-17, eyeY, er, 0, Math.PI * 2); fillStroke(c, '#ffffff', INK, 3);
+        c.beginPath(); c.arc(17, eyeY, er, 0, Math.PI * 2); fillStroke(c, '#ffffff', INK, 3);
+        const pupilShift = Math.sin(globalT * 0.9) * 1.5;
+        const pr = emotion === 'shocked' ? 3.2 : 4.2;
+        c.fillStyle = INK;
+        c.beginPath(); c.arc(-17 + pupilShift, eyeY, pr, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(17 + pupilShift, eyeY, pr, 0, Math.PI * 2); c.fill();
+      }
+
+      // Eyebrows
+      c.strokeStyle = INK; c.lineWidth = 4.5; c.lineCap = 'round';
+      if (emotion === 'angry') {
+        c.beginPath();
+        c.moveTo(-28, -120); c.lineTo(-8, -113);
+        c.moveTo(28, -120); c.lineTo(8, -113);
+        c.stroke();
+      } else if (emotion === 'worried' || emotion === 'sad') {
+        c.beginPath();
+        c.moveTo(-28, -113); c.lineTo(-8, -122);
+        c.moveTo(28, -113); c.lineTo(8, -122);
+        c.stroke();
+      } else if (emotion === 'shocked') {
+        c.beginPath();
+        c.moveTo(-27, -126); c.lineTo(-8, -126);
+        c.moveTo(8, -126); c.lineTo(27, -126);
+        c.stroke();
+      } else {
+        c.beginPath();
+        c.moveTo(-27, -118); c.lineTo(-9, -118);
+        c.moveTo(9, -118); c.lineTo(27, -118);
+        c.stroke();
+      }
+
+      // Mouth (lip sync when talking!)
+      const mouthY = -74;
+      if (pose === 'talking') {
+        const open = 4 + Math.abs(Math.sin(globalT * 14)) * 9;
+        c.beginPath();
+        c.ellipse(0, mouthY, 10, open, 0, 0, Math.PI * 2);
+        fillStroke(c, '#591616', INK, 3);
+      } else if (emotion === 'shocked') {
+        c.beginPath(); c.ellipse(0, mouthY, 9, 12, 0, 0, Math.PI * 2); fillStroke(c, '#591616', INK, 3);
+      } else if (emotion === 'worried' || emotion === 'sad') {
+        c.strokeStyle = INK; c.lineWidth = 3.8;
+        c.beginPath();
+        c.moveTo(-16, mouthY + 4);
+        c.quadraticCurveTo(-8, mouthY - 5, 0, mouthY + 2);
+        c.quadraticCurveTo(8, mouthY + 9, 16, mouthY - 2);
+        c.stroke();
+      } else if (emotion === 'angry') {
+        c.beginPath(); c.moveTo(-14, mouthY + 5); c.quadraticCurveTo(0, mouthY - 6, 14, mouthY + 5);
+        c.strokeStyle = INK; c.lineWidth = 4; c.stroke();
+      } else {
+        c.beginPath(); c.moveTo(-14, mouthY - 1); c.quadraticCurveTo(0, mouthY + 10, 14, mouthY - 1);
+        c.strokeStyle = INK; c.lineWidth = 3.8; c.stroke();
+      }
+
+      // Sweat drop on worried/panic
+      if (emotion === 'worried' || pose === 'panic') {
+        const dropY = -126 + ((globalT * 22) % 14);
+        c.beginPath();
+        c.moveTo(36, dropY - 8);
+        c.quadraticCurveTo(44, dropY + 4, 36, dropY + 8);
+        c.quadraticCurveTo(28, dropY + 4, 36, dropY - 8);
+        fillStroke(c, '#7dd3fc', INK, 2.2);
+      }
+
+      c.restore();
+    }
+
+    function drawAtmosphereFx(c, fx, globalT) {
+      if (!fx || fx === 'none') return;
+      c.save();
+      if (fx === 'dust' || fx === 'candle') {
+        particles.slice(0, 26).forEach((p) => {
+          const x = ((p.x + Math.sin(globalT * 0.4 + p.phase) * 0.04) * BASE_W + BASE_W) % BASE_W;
+          const y = ((p.y - globalT * p.speed * 0.4) % 1 + 1) % 1 * BASE_H;
+          c.fillStyle = fx === 'candle' ? 'rgba(255, 214, 120, 0.45)' : 'rgba(255, 240, 195, 0.36)';
+          c.beginPath();
+          c.arc(x, y, p.r, 0, Math.PI * 2);
+          c.fill();
+        });
+      } else if (fx === 'embers') {
+        particles.slice(0, 32).forEach((p, idx) => {
+          const x = ((p.x + Math.sin(globalT * 1.4 + p.phase) * 0.05) * BASE_W + BASE_W) % BASE_W;
+          const y = ((p.y - globalT * p.speed * 1.8) % 1 + 1) % 1 * BASE_H;
+          c.fillStyle = idx % 2 === 0 ? 'rgba(251, 146, 60, 0.85)' : 'rgba(253, 224, 71, 0.85)';
+          c.beginPath();
+          c.arc(x, y, p.r * 1.35, 0, Math.PI * 2);
+          c.fill();
+        });
+      } else if (fx === 'rain') {
+        c.strokeStyle = 'rgba(186, 230, 253, 0.45)';
+        c.lineWidth = 2;
+        particles.forEach((p) => {
+          const x = ((p.x - globalT * 0.15) % 1 + 1) % 1 * BASE_W;
+          const y = ((p.y + globalT * 1.8) % 1) * BASE_H;
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x - 6, y + 26);
+          c.stroke();
+        });
+      } else if (fx === 'sunrays') {
+        c.fillStyle = 'rgba(255, 244, 180, 0.11)';
+        for (let i = 0; i < 3; i++) {
+          const rx = 70 + i * 165 + Math.sin(globalT * 0.35 + i) * 18;
+          c.beginPath();
+          c.moveTo(rx, 0);
+          c.lineTo(rx + 85, 0);
+          c.lineTo(rx + 180, BASE_H);
+          c.lineTo(rx + 45, BASE_H);
+          c.closePath();
+          c.fill();
+        }
+      }
+      c.restore();
+    }
+
+    function drawDynamicCaptions(c, text, progress) {
+      if (!text || !text.trim()) return;
+      const words = text.trim().split(/\s+/);
+      if (!words.length) return;
+
+      const activeIdx = Math.min(words.length - 1, Math.floor(progress * words.length));
+      // Chunk into crisp 3-word Shorts groups
+      const chunkSize = 3;
+      const chunkStart = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(chunkStart, chunkStart + chunkSize);
+
+      c.save();
+      const fontSize = chunk.join(' ').length > 18 ? 40 : 48;
+      c.font = `900 ${fontSize}px "Arial Black", Impact, "Segoe UI", sans-serif`;
+      c.textBaseline = 'middle';
+      c.textAlign = 'left';
+
+      const gap = 16;
+      const widths = chunk.map((w) => c.measureText(w.toUpperCase()).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+
+      const centerY = 758;
+      // If single line too wide, wrap to 2 lines
+      if (totalW > 460 && chunk.length > 1) {
+        const half = Math.ceil(chunk.length / 2);
+        const lines = [
+          { words: chunk.slice(0, half), startIdx: chunkStart, y: centerY - 26 },
+          { words: chunk.slice(half), startIdx: chunkStart + half, y: centerY + 26 }
+        ];
+        const maxLineW = Math.max(
+          ...lines.map((ln) => {
+            const arr = ln.words.map((w) => c.measureText(w.toUpperCase()).width);
+            return arr.reduce((a, b) => a + b, 0) + gap * (ln.words.length - 1);
+          })
+        );
+        const pillW = Math.min(496, maxLineW + 40);
+        roundRectPath(c, 270 - pillW / 2, centerY - 58, pillW, 116, 18);
+        c.fillStyle = 'rgba(0, 0, 0, 0.42)';
+        c.fill();
+
+        lines.forEach((ln) => {
+          const lwArr = ln.words.map((w) => c.measureText(w.toUpperCase()).width);
+          const lTotal = lwArr.reduce((a, b) => a + b, 0) + gap * (ln.words.length - 1);
+          let cx = 270 - lTotal / 2;
+          ln.words.forEach((word, i) => {
+            const isAct = ln.startIdx + i === activeIdx;
+            drawCaptionWord(c, word.toUpperCase(), cx, ln.y, lwArr[i], isAct);
+            cx += lwArr[i] + gap;
+          });
+        });
+      } else {
+        const pillW = Math.min(496, totalW + 40);
+        roundRectPath(c, 270 - pillW / 2, centerY - 38, pillW, 76, 16);
+        c.fillStyle = 'rgba(0, 0, 0, 0.42)';
+        c.fill();
+
+        let cx = 270 - totalW / 2;
+        chunk.forEach((word, i) => {
+          const isAct = chunkStart + i === activeIdx;
+          drawCaptionWord(c, word.toUpperCase(), cx, centerY, widths[i], isAct);
+          cx += widths[i] + gap;
+        });
+      }
+      c.restore();
+    }
+
+    function drawCaptionWord(c, word, x, y, w, isActive) {
+      c.save();
+      c.translate(x + w / 2, y);
+      if (isActive) c.scale(1.1, 1.1);
+      c.textAlign = 'center';
+      c.lineJoin = 'round';
+      c.lineWidth = 10;
+      c.strokeStyle = '#090909';
+      c.strokeText(word, 0, 0);
+      c.fillStyle = isActive ? (project.highlightColor || '#FFD60A') : '#FFFFFF';
+      c.fillText(word, 0, 0);
+      c.restore();
+    }
+
+    function drawWatermarkShield(c, text) {
+      if (!project.showWatermark || !text) return;
+      c.save();
+      c.globalAlpha = 0.42;
+      c.translate(270, 868);
+      c.beginPath();
+      c.moveTo(-26, -22);
+      c.lineTo(26, -22);
+      c.lineTo(26, 8);
+      c.lineTo(0, 28);
+      c.lineTo(-26, 8);
+      c.closePath();
+      c.fillStyle = '#000000';
+      c.fill();
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2.5;
+      c.stroke();
+
+      c.fillStyle = '#ffffff';
+      c.font = `900 ${text.length > 4 ? 12 : 16}px sans-serif`;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(text.toUpperCase(), 0, -1);
+      c.restore();
+    }
+
+    function drawTopTitleRibbon(c, banner) {
+      if (!project.showTitleBar || !banner) return;
+      c.save();
+      roundRectPath(c, 165, 36, 210, 38, 19);
+      c.fillStyle = 'rgba(18, 14, 12, 0.72)';
+      c.fill();
+      c.strokeStyle = 'rgba(255, 214, 10, 0.8)';
+      c.lineWidth = 2.5;
+      c.stroke();
+      c.fillStyle = '#FFD60A';
+      c.font = '800 18px sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(banner.toUpperCase(), 270, 56);
+      c.restore();
+    }
+
+    function drawSafeZoneOverlay(c) {
+      c.save();
+      c.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+      c.setLineDash([8, 6]);
+      c.lineWidth = 2;
+      c.strokeRect(24, 90, 492, 680);
+      c.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      c.fillRect(0, 810, BASE_W, 150);
+      c.fillRect(455, 420, 85, 380);
+      c.font = 'bold 13px monospace';
+      c.fillStyle = '#38bdf8';
+      c.fillText('SHORTS SAFE ZONE', 34, 112);
+      c.restore();
+    }
+
+    function renderFrame(t) {
+      const renderScale = canvas.width / BASE_W;
+      const info = getSceneAtTime(t);
+      const { scene, localT, progress } = info;
+
+      ctx.save();
+      ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+      ctx.clearRect(0, 0, BASE_W, BASE_H);
+
+      // Camera transform
+      let camScale = 1;
+      let camX = 0;
+      let camY = 0;
+      if (scene.camera === 'zoomIn') {
+        camScale = 1 + progress * 0.08;
+      } else if (scene.camera === 'zoomOut') {
+        camScale = 1.09 - progress * 0.09;
+      } else if (scene.camera === 'pan') {
+        camScale = 1.06;
+        camX = Math.sin(progress * Math.PI) * 18 - 9;
+      } else if (scene.camera === 'shake') {
+        camScale = 1.05;
+        const decay = Math.max(0.25, 1 - progress * 0.7);
+        camX = Math.sin(t * 52) * 8 * decay;
+        camY = Math.cos(t * 43) * 6 * decay;
+      }
+
+      ctx.save();
+      ctx.translate(BASE_W / 2 + camX, BASE_H / 2 + camY);
+      ctx.scale(camScale, camScale);
+      ctx.translate(-BASE_W / 2, -BASE_H / 2);
+
+      // 1. Background layer
+      drawBackground(ctx, scene, t, localT);
+
+      // 2. Characters (properly layered behind table/throne front!)
+      const hasTwo = scene.char2 && scene.char2 !== 'none';
+      if (scene.bg === 'warroom') {
+        // War room: characters stand cleanly BEHIND the strategy map table!
+        if (hasTwo) {
+          drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 195, 495, 0.96, t, localT);
+          drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 345, 495, 0.96, t, localT);
+        } else {
+          drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 270, 492, 1.05, t, localT);
+        }
+        drawWarRoomTableForeground(ctx, t);
+      } else if (scene.bg === 'throne') {
+        if (scene.char1Pose === 'sitting') {
+          drawCharacter(ctx, scene.char1, scene.char1Emotion, 'sitting', 270, 532, 0.98, t, localT);
+          drawThroneSeatFront(ctx, 270, 520);
+          if (hasTwo) {
+            drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 385, 575, 0.92, t, localT);
+          }
+        } else {
+          // Defeated / takeover: throne front stays grounded, foreground warrior stands cleanly in front!
+          if (hasTwo && scene.char2Pose === 'defeated') {
+            drawCharacter(ctx, scene.char2, scene.char2Emotion, 'defeated', 402, 562, 0.88, t, localT);
+          }
+          drawThroneSeatFront(ctx, 270, 520);
+          drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, hasTwo ? 205 : 270, 578, 1.04, t, localT);
+          if (hasTwo && scene.char2Pose !== 'defeated') {
+            drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 365, 578, 0.98, t, localT);
+          }
+        }
+      } else if (scene.bg !== 'map') {
+        if (hasTwo) {
+          drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 178, 565, 1.0, t, localT);
+          drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 362, 565, 1.0, t, localT);
+        } else {
+          drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 270, 560, 1.12, t, localT);
+        }
+      }
+
+      // 3. Atmosphere FX
+      drawAtmosphereFx(ctx, scene.fx, t);
+
+      ctx.restore(); // end camera transform
+
+      // Soft cinematic vignette
+      const vig = ctx.createRadialGradient(270, 480, 220, 270, 480, 580);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, BASE_W, BASE_H);
+
+      // Smooth fade-in cut flash on scene start
+      if (localT < 0.22) {
+        const a = (1 - localT / 0.22) * 0.36;
+        ctx.fillStyle = `rgba(0,0,0,${a})`;
+        ctx.fillRect(0, 0, BASE_W, BASE_H);
+      }
+
+      // 4. UI / Overlay layers
+      if (scene.bg !== 'throne') {
+        drawTopTitleRibbon(ctx, scene.banner);
+      }
+      drawDynamicCaptions(ctx, scene.caption, progress);
+      drawWatermarkShield(ctx, project.watermark || 'XED');
+      if (safeZoneToggle.checked && !isExporting) {
+        drawSafeZoneOverlay(ctx);
+      }
+
+      ctx.restore();
+
+      // Sync UI readouts
+      const totalDur = getTotalDuration();
+      currentTimeLabel.textContent = formatTime(t);
+      totalTimeLabel.textContent = formatTime(totalDur);
+      timeScrubber.value = totalDur > 0 ? Math.round((t / totalDur) * 1000) : 0;
+      sceneIndicator.textContent = `Scene ${info.index + 1} / ${project.scenes.length}`;
+    }
+
+    // =========================================================================
+    // PLAYBACK LOOP
+    // =========================================================================
+    function tick(ts) {
+      if (!isPlaying) return;
+      if (!lastFrameTs) lastFrameTs = ts;
+      const dt = Math.min(0.08, (ts - lastFrameTs) / 1000);
+      lastFrameTs = ts;
+
+      currentTime += dt;
+      const total = getTotalDuration();
+
+      if (currentTime >= total) {
+        if (isExporting) {
+          currentTime = total - 0.01;
+          renderFrame(currentTime);
+          finishExport();
+          return;
+        }
+        currentTime = 0;
+        lastTriggeredScene = -1;
+        if (voiceoverAudio) {
+          voiceoverAudio.currentTime = 0;
+          voiceoverAudio.play().catch(() => {});
+        }
+      }
+
+      const info = getSceneAtTime(currentTime);
+      if (info.index !== lastTriggeredScene) {
+        lastTriggeredScene = info.index;
+        playTransitionSfx(info.scene.sfx);
+        speakCaption(info.scene.caption);
+        if (!isExporting && info.index !== selectedSceneIndex) {
+          selectedSceneIndex = info.index;
+          syncEditorFromScene();
+          renderSceneList();
+        }
+      }
+
+      renderFrame(currentTime);
+      if (isExporting) {
+        const pct = Math.min(100, (currentTime / Math.max(0.1, total)) * 100);
+        exportProgressBar.style.width = `${pct}%`;
+        statusText.textContent = `Recording video... ${Math.round(pct)}%`;
+      }
+      requestAnimationFrame(tick);
+    }
+
+    function startPlayback() {
+      if (isPlaying) return;
+      isPlaying = true;
+      lastFrameTs = 0;
+      playPauseBtn.textContent = '⏸ Pause';
+      if (voiceoverAudio) {
+        voiceoverAudio.currentTime = Math.min(currentTime, voiceoverAudio.duration || currentTime);
+        voiceoverAudio.play().catch(() => {});
+      } else {
+        startDrone();
+      }
+      const info = getSceneAtTime(currentTime);
+      lastTriggeredScene = info.index;
+      playTransitionSfx(info.scene.sfx);
+      speakCaption(info.scene.caption);
+      requestAnimationFrame(tick);
+    }
+
+    function pausePlayback() {
+      isPlaying = false;
+      playPauseBtn.textContent = '▶ Play';
+      stopDrone();
+      stopSpeech();
+      if (voiceoverAudio) voiceoverAudio.pause();
+    }
+
+    // =========================================================================
+    // VIDEO EXPORT (WebM via MediaRecorder)
+    // =========================================================================
+    function startExport() {
+      if (isExporting) return;
+      if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+        showStatus('Video recording not supported in this browser view. Use Save JSON or open in Chrome/Edge.');
+        return;
+      }
+
+      pausePlayback();
+      const scale = parseFloat(brandQuality.value) || 2;
+      canvas.width = Math.round(BASE_W * scale);
+      canvas.height = Math.round(BASE_H * scale);
+
+      isExporting = true;
+      currentTime = 0;
+      lastTriggeredScene = -1;
+      recordedChunks = [];
+      exportBtn.disabled = true;
+      exportBtn.textContent = 'Recording...';
+      showStatus('Preparing 9:16 video export...', { progress: 0 });
+
+      const stream = canvas.captureStream(30);
+      if (sfxToggle.checked || voiceoverAudio) {
+        const ac = ensureAudioContext();
+        if (ac && exportAudioDest) {
+          if (voiceoverAudio && !voiceoverSourceNode) {
+            try {
+              voiceoverSourceNode = ac.createMediaElementSource(voiceoverAudio);
+              voiceoverSourceNode.connect(masterGain);
+            } catch (_) {}
+          }
+          exportAudioDest.stream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+        }
+      }
+
+      const mimeCandidates = [
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm'
+      ];
+      const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+      try {
+        mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 4500000 } : { videoBitsPerSecond: 4500000 });
+      } catch (err) {
+        isExporting = false;
+        exportBtn.disabled = false;
+        exportBtn.textContent = 'Export Video';
+        showStatus(`Export failed: ${err.message}`);
+        return;
+      }
+
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+      };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: mimeType || 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const safeName = (project.title || 'history_short').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'history_short';
+        const fileName = `${safeName}.webm`;
+
+        showStatus(`Done! Exported ${fileName} (${(blob.size / (1024 * 1024)).toFixed(2)} MB).`, {
+          downloadUrl: url,
+          downloadName: fileName
+        });
+
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        a.click();
+
+        // Restore preview canvas resolution
+        canvas.width = BASE_W;
+        canvas.height = BASE_H;
+        isExporting = false;
+        exportBtn.disabled = false;
+        exportBtn.textContent = 'Export Video';
+        renderFrame(0);
+      };
+
+      mediaRecorder.start(250);
+      startPlayback();
+    }
+
+    function finishExport() {
+      pausePlayback();
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+    }
+
+    // =========================================================================
+    // AUTO-SCRIPT TO SCENES ENGINE
+    // =========================================================================
+    function autoBuildFromScript() {
+      const raw = autoScript.value.trim();
+      if (!raw) {
+        showStatus('Please paste at least one line of script first.');
+        return;
+      }
+      const lines = raw
+        .split(/\n+|(?<=[.!?।])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const theme = autoTheme.value;
+      const secPerWord = parseFloat(autoSecPerWord.value) || 0.42;
+      const hero = theme === 'indian' ? 'ruler' : 'emperor';
+      const rival = theme === 'indian' ? 'soldier' : 'barbarian';
+
+      const scenes = lines.map((line, idx) => {
+        const low = line.toLowerCase();
+        const yearMatch = line.match(/\b\d{3,4}\s*(?:AD|BC|BCE|CE)?\b/i);
+        const words = line.split(/\s+/).length;
+        const duration = Math.max(2.5, Math.min(8, Math.round(words * secPerWord * 2) / 2));
+
+        let bg = idx === 0 ? 'throne' : 'corridor';
+        let banner = yearMatch ? yearMatch[0].toUpperCase() : (idx === 0 ? 'HISTORY' : '');
+        let fx = 'dust';
+        let camera = 'zoomIn';
+        let sfx = idx === 0 ? 'boom' : 'none';
+        let char1 = hero;
+        let char1Emotion = 'confident';
+        let char1Pose = idx === 0 ? 'sitting' : 'talking';
+        let char2 = 'none';
+        let char2Emotion = 'angry';
+        let char2Pose = 'idle';
+
+        if (/war|battle|attack|invasion|army|legion|fight|yudh|clash|panipat|march|sword/.test(low)) {
+          bg = 'battle';
+          fx = 'embers';
+          camera = 'shake';
+          sfx = 'boom';
+          banner = banner || 'BATTLE';
+          char1 = theme === 'indian' ? 'ruler' : 'soldier';
+          char1Emotion = 'angry';
+          char1Pose = 'commanding';
+          char2 = rival;
+          char2Emotion = 'angry';
+          char2Pose = 'marching';
+        } else if (/ruin|burn|collapse|destroy|fall|fell|lost|end|crumble|dead|fire|ash|1857|476/.test(low)) {
+          bg = idx === lines.length - 1 ? 'throne' : 'ruins';
+          fx = idx === lines.length - 1 ? 'dust' : 'embers';
+          camera = idx === lines.length - 1 ? 'zoomIn' : 'zoomOut';
+          sfx = 'boom';
+          banner = banner || (idx === lines.length - 1 ? 'THE END' : 'FALL');
+          if (idx === lines.length - 1) {
+            char1 = rival;
+            char1Emotion = 'confident';
+            char1Pose = 'commanding';
+            char2 = hero;
+            char2Emotion = 'sad';
+            char2Pose = 'defeated';
+          } else {
+            char1 = hero;
+            char1Emotion = 'shocked';
+            char1Pose = 'panic';
+          }
+        } else if (/night|plan|secret|struggle|crisis|problem|weak|fear|strategy|doubt|dark/.test(low)) {
+          bg = 'warroom';
+          fx = 'candle';
+          camera = 'zoomIn';
+          sfx = 'whoosh';
+          banner = banner || 'CRISIS';
+          char1 = hero;
+          char1Emotion = 'worried';
+          char1Pose = 'talking';
+        } else if (/map|world|continent|border|expand|ruled|spread|territory|empire|asia|europe|india|africa/.test(low)) {
+          bg = 'map';
+          fx = 'sunrays';
+          camera = 'zoomIn';
+          sfx = 'whoosh';
+          banner = banner || 'EMPIRE';
+          char1 = 'none';
+        } else if (/corrupt|senate|court|treasury|money|tax|betray|civil|politics|minister/.test(low)) {
+          bg = 'corridor';
+          fx = 'dust';
+          camera = 'pan';
+          banner = banner || 'COURT';
+          char1 = theme === 'indian' ? 'ruler' : 'senator';
+          char1Emotion = 'angry';
+          char1Pose = 'talking';
+          char2 = hero;
+          char2Emotion = 'worried';
+          char2Pose = 'idle';
+        } else if (/throne|king|emperor|queen|power|glory|raja|sultan|victory|crown/.test(low)) {
+          bg = 'throne';
+          fx = 'sunrays';
+          camera = 'zoomIn';
+          banner = banner || (theme === 'indian' ? 'ROYAL' : 'SPQR');
+          char1 = hero;
+          char1Emotion = 'confident';
+          char1Pose = 'sitting';
+        }
+
+        return {
+          bg, banner, duration, camera, fx, sfx,
+          char1, char1Emotion, char1Pose,
+          char2, char2Emotion, char2Pose,
+          caption: line
+        };
+      });
+
+      pausePlayback();
+      project.title = autoTitle.value.trim() || 'Generated History Short';
+      project.scenes = scenes;
+      selectedSceneIndex = 0;
+      currentTime = 0;
+      syncBrandInputs();
+      syncEditorFromScene();
+      renderSceneList();
+      renderFrame(0);
+      switchTab('editor');
+      showStatus(`Auto-built ${scenes.length} animated scenes! Click Play to preview.`);
+    }
+
+    // =========================================================================
+    // UI SYNC & HANDLERS
+    // =========================================================================
+    function switchTab(tabName) {
+      document.querySelectorAll('.tab-btn').forEach((b) => {
+        b.dataset.active = String(b.dataset.tab === tabName);
+      });
+      document.querySelectorAll('.tab-panel').forEach((p) => {
+        p.classList.toggle('hidden', p.id !== `tab-${tabName}`);
+      });
+    }
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    function syncBrandInputs() {
+      projectTitleDisplay.textContent = project.title;
+      brandTitle.value = project.title;
+      brandWatermark.value = project.watermark || 'XED';
+      brandHighlight.value = project.highlightColor || '#FFD60A';
+      brandHighlightHex.textContent = (project.highlightColor || '#FFD60A').toUpperCase();
+      brandShowWatermark.checked = project.showWatermark !== false;
+      brandShowTitleBar.checked = project.showTitleBar !== false;
+      sceneCountBadge.textContent = String(project.scenes.length);
+    }
+
+    function syncEditorFromScene() {
+      const s = project.scenes[selectedSceneIndex] || project.scenes[0];
+      if (!s) return;
+      editingSceneTitle.textContent = `Editing Scene ${selectedSceneIndex + 1}`;
+      edCaption.value = s.caption || '';
+      edBg.value = s.bg || 'throne';
+      edBanner.value = s.banner || '';
+      edDuration.value = s.duration || 3;
+      edCamera.value = s.camera || 'zoomIn';
+      edFx.value = s.fx || 'dust';
+      edSfx.value = s.sfx || 'none';
+      edChar1.value = s.char1 || 'emperor';
+      edChar1Emotion.value = s.char1Emotion || 'confident';
+      edChar1Pose.value = s.char1Pose || 'idle';
+      edChar2.value = s.char2 || 'none';
+      edChar2Emotion.value = s.char2Emotion || 'angry';
+      edChar2Pose.value = s.char2Pose || 'idle';
+      delSceneBtn.disabled = project.scenes.length <= 1;
+    }
+
+    function updateSceneFromEditor() {
+      const s = project.scenes[selectedSceneIndex];
+      if (!s) return;
+      s.caption = edCaption.value;
+      s.bg = edBg.value;
+      s.banner = edBanner.value;
+      s.duration = Math.max(1.5, Math.min(15, parseFloat(edDuration.value) || 3));
+      s.camera = edCamera.value;
+      s.fx = edFx.value;
+      s.sfx = edSfx.value;
+      s.char1 = edChar1.value;
+      s.char1Emotion = edChar1Emotion.value;
+      s.char1Pose = edChar1Pose.value;
+      s.char2 = edChar2.value;
+      s.char2Emotion = edChar2Emotion.value;
+      s.char2Pose = edChar2Pose.value;
+
+      if (!isPlaying) {
+        currentTime = getSceneStartTime(selectedSceneIndex) + Math.min(0.6, s.duration * 0.35);
+      }
+      renderSceneList();
+      renderFrame(currentTime);
+    }
+
+    [edCaption, edBg, edBanner, edDuration, edCamera, edFx, edSfx,
+     edChar1, edChar1Emotion, edChar1Pose, edChar2, edChar2Emotion, edChar2Pose].forEach((el) => {
+      el.addEventListener('input', updateSceneFromEditor);
+      el.addEventListener('change', updateSceneFromEditor);
+    });
+
+    function renderSceneList() {
+      sceneCountBadge.textContent = String(project.scenes.length);
+      sceneList.innerHTML = '';
+      project.scenes.forEach((s, i) => {
+        const card = document.createElement('div');
+        card.className = 'scene-card flex items-center gap-3 p-2.5 rounded-lg border border-[var(--border)] bg-[var(--background)] cursor-pointer hover:opacity-95';
+        card.dataset.selected = String(i === selectedSceneIndex);
+
+        const swatch = document.createElement('div');
+        swatch.className = 'w-8 h-12 rounded shrink-0 border border-[var(--border)] flex items-end justify-center text-[10px] font-bold text-white pb-0.5';
+        swatch.style.background = BG_SWATCH[s.bg] || '#444';
+        swatch.textContent = i + 1;
+
+        const body = document.createElement('div');
+        body.className = 'min-w-0 flex-1';
+        const title = document.createElement('div');
+        title.className = 'text-xs font-semibold text-[var(--foreground)] truncate';
+        title.textContent = `${s.banner ? '[' + s.banner + '] ' : ''}${s.caption || '(No caption)'}`;
+        const meta = document.createElement('div');
+        meta.className = 'text-xs text-[var(--muted-foreground)] mt-0.5';
+        meta.textContent = `${s.bg} · ${s.char1}${s.char2 && s.char2 !== 'none' ? ' + ' + s.char2 : ''} · ${s.duration}s`;
+        body.append(title, meta);
+
+        const actions = document.createElement('div');
+        actions.className = 'flex items-center gap-1 shrink-0';
+        const up = document.createElement('button');
+        up.type = 'button';
+        up.textContent = '↑';
+        up.title = 'Move up';
+        up.className = 'px-1.5 py-0.5 text-xs border border-[var(--border)] rounded bg-[var(--card)]';
+        up.disabled = i === 0;
+        up.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (i === 0) return;
+          [project.scenes[i - 1], project.scenes[i]] = [project.scenes[i], project.scenes[i - 1]];
+          selectedSceneIndex = i - 1;
+          renderSceneList();
+          syncEditorFromScene();
+          renderFrame(getSceneStartTime(selectedSceneIndex) + 0.5);
+        });
+        const down = document.createElement('button');
+        down.type = 'button';
+        down.textContent = '↓';
+        down.title = 'Move down';
+        down.className = 'px-1.5 py-0.5 text-xs border border-[var(--border)] rounded bg-[var(--card)]';
+        down.disabled = i === project.scenes.length - 1;
+        down.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (i >= project.scenes.length - 1) return;
+          [project.scenes[i + 1], project.scenes[i]] = [project.scenes[i], project.scenes[i + 1]];
+          selectedSceneIndex = i + 1;
+          renderSceneList();
+          syncEditorFromScene();
+          renderFrame(getSceneStartTime(selectedSceneIndex) + 0.5);
+        });
+        actions.append(up, down);
+
+        card.append(swatch, body, actions);
+        card.addEventListener('click', () => {
+          selectedSceneIndex = i;
+          currentTime = getSceneStartTime(i) + 0.5;
+          syncEditorFromScene();
+          renderSceneList();
+          renderFrame(currentTime);
+        });
+        sceneList.appendChild(card);
+      });
+    }
+
+    function addNewScene() {
+      const insertAt = selectedSceneIndex + 1;
+      project.scenes.splice(insertAt, 0, {
+        bg: 'warroom',
+        banner: 'SCENE ' + (project.scenes.length + 1),
+        duration: 3.0,
+        camera: 'zoomIn',
+        fx: 'candle',
+        sfx: 'whoosh',
+        char1: 'emperor',
+        char1Emotion: 'worried',
+        char1Pose: 'talking',
+        char2: 'none',
+        char2Emotion: 'angry',
+        char2Pose: 'idle',
+        caption: 'Edit this line to continue your story.'
+      });
+      selectedSceneIndex = insertAt;
+      currentTime = getSceneStartTime(selectedSceneIndex) + 0.4;
+      syncEditorFromScene();
+      renderSceneList();
+      renderFrame(currentTime);
+      switchTab('editor');
+    }
+
+    addSceneBtn.addEventListener('click', addNewScene);
+    addSceneTimelineBtn.addEventListener('click', addNewScene);
+
+    dupSceneBtn.addEventListener('click', () => {
+      const clone = deepClone(project.scenes[selectedSceneIndex]);
+      project.scenes.splice(selectedSceneIndex + 1, 0, clone);
+      selectedSceneIndex += 1;
+      currentTime = getSceneStartTime(selectedSceneIndex) + 0.4;
+      syncEditorFromScene();
+      renderSceneList();
+      renderFrame(currentTime);
+    });
+
+    delSceneBtn.addEventListener('click', () => {
+      if (project.scenes.length <= 1) return;
+      project.scenes.splice(selectedSceneIndex, 1);
+      selectedSceneIndex = Math.max(0, selectedSceneIndex - 1);
+      currentTime = getSceneStartTime(selectedSceneIndex);
+      syncEditorFromScene();
+      renderSceneList();
+      renderFrame(currentTime);
+    });
+
+    // Transport buttons
+    playPauseBtn.addEventListener('click', () => {
+      if (isPlaying) pausePlayback(); else startPlayback();
+    });
+
+    prevSceneBtn.addEventListener('click', () => {
+      selectedSceneIndex = Math.max(0, selectedSceneIndex - 1);
+      currentTime = getSceneStartTime(selectedSceneIndex);
+      syncEditorFromScene();
+      renderSceneList();
+      renderFrame(currentTime);
+    });
+
+    nextSceneBtn.addEventListener('click', () => {
+      selectedSceneIndex = Math.min(project.scenes.length - 1, selectedSceneIndex + 1);
+      currentTime = getSceneStartTime(selectedSceneIndex);
+      syncEditorFromScene();
+      renderSceneList();
+      renderFrame(currentTime);
+    });
+
+    timeScrubber.addEventListener('input', () => {
+      const total = getTotalDuration();
+      currentTime = (Number(timeScrubber.value) / 1000) * total;
+      const info = getSceneAtTime(currentTime);
+      if (info.index !== selectedSceneIndex) {
+        selectedSceneIndex = info.index;
+        syncEditorFromScene();
+        renderSceneList();
+      }
+      if (voiceoverAudio) voiceoverAudio.currentTime = Math.min(currentTime, voiceoverAudio.duration || currentTime);
+      renderFrame(currentTime);
+    });
+
+    safeZoneToggle.addEventListener('change', () => renderFrame(currentTime));
+    sfxToggle.addEventListener('change', () => {
+      if (!sfxToggle.checked) stopDrone();
+      else if (isPlaying && !voiceoverAudio) startDrone();
+    });
+    ttsToggle.addEventListener('change', () => {
+      if (!ttsToggle.checked) stopSpeech();
+    });
+
+    // Presets
+    presetSelect.addEventListener('change', () => {
+      pausePlayback();
+      const key = presetSelect.value;
+      project = deepClone(PRESETS[key] || PRESETS.rome);
+      selectedSceneIndex = 0;
+      currentTime = 0.6;
+      syncBrandInputs();
+      syncEditorFromScene();
+      renderSceneList();
+      renderFrame(currentTime);
+      showStatus(`Loaded preset: ${project.title}`);
+    });
+
+    // Brand handlers
+    brandTitle.addEventListener('input', () => {
+      project.title = brandTitle.value;
+      projectTitleDisplay.textContent = project.title || 'Untitled Short';
+    });
+    brandWatermark.addEventListener('input', () => {
+      project.watermark = brandWatermark.value;
+      renderFrame(currentTime);
+    });
+    brandHighlight.addEventListener('input', () => {
+      project.highlightColor = brandHighlight.value;
+      brandHighlightHex.textContent = brandHighlight.value.toUpperCase();
+      renderFrame(currentTime);
+    });
+    brandShowWatermark.addEventListener('change', () => {
+      project.showWatermark = brandShowWatermark.checked;
+      renderFrame(currentTime);
+    });
+    brandShowTitleBar.addEventListener('change', () => {
+      project.showTitleBar = brandShowTitleBar.checked;
+      renderFrame(currentTime);
+    });
+
+    // Voiceover upload
+    voiceoverInput.addEventListener('change', (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      if (voiceoverUrl) URL.revokeObjectURL(voiceoverUrl);
+      voiceoverUrl = URL.createObjectURL(file);
+      voiceoverAudio = new Audio(voiceoverUrl);
+      voiceoverSourceNode = null;
+      voiceoverAudio.onloadedmetadata = () => {
+        voiceoverInfo.textContent = `Loaded: ${file.name} (${voiceoverAudio.duration.toFixed(1)}s)`;
+        clearVoiceoverBtn.classList.remove('hidden');
+        showStatus(`Voiceover attached: ${file.name}`);
+      };
+    });
+
+    clearVoiceoverBtn.addEventListener('click', () => {
+      if (voiceoverAudio) {
+        voiceoverAudio.pause();
+        voiceoverAudio = null;
+      }
+      if (voiceoverUrl) URL.revokeObjectURL(voiceoverUrl);
+      voiceoverUrl = null;
+      voiceoverSourceNode = null;
+      voiceoverInput.value = '';
+      voiceoverInfo.textContent = 'No file uploaded — uses subtle synth drone if SFX is enabled.';
+      clearVoiceoverBtn.classList.add('hidden');
+    });
+
+    // JSON Save / Load
+    saveJsonBtn.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = (project.title || 'history_short').toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'history_short';
+      a.download = `${safeName}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showStatus(`Saved ${a.download}`);
+    });
+
+    loadJsonInput.addEventListener('change', (ev) => {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!parsed || !Array.isArray(parsed.scenes) || !parsed.scenes.length) {
+            throw new Error('Invalid project file (missing scenes array).');
+          }
+          pausePlayback();
+          project = parsed;
+          selectedSceneIndex = 0;
+          currentTime = 0.5;
+          syncBrandInputs();
+          syncEditorFromScene();
+          renderSceneList();
+          renderFrame(currentTime);
+          showStatus(`Loaded project: ${project.title || file.name}`);
+        } catch (err) {
+          showStatus(`Failed to load JSON: ${err.message}`);
+        }
+      };
+      reader.readAsText(file);
+      loadJsonInput.value = '';
+    });
+
+    // Generate & Export buttons
+    generateScriptBtn.addEventListener('click', autoBuildFromScript);
+    exportBtn.addEventListener('click', startExport);
+
+    // Boot!
+    syncBrandInputs();
+    syncEditorFromScene();
+    renderSceneList();
+    // Show scene 3 frame initially? No, Scene 1 hero frame looks awesome; let's render at t=0.6 so caption & glow are vivid!
+    currentTime = 0.6;
+    renderFrame(currentTime);
+
+    // Automation hook for headless MP4 rendering (render_short.py)
+    window.__HISTORY_STUDIO__ = {
+      getProject: () => deepClone(project),
+      getPreset: (name) => deepClone(PRESETS[name] || PRESETS.rome),
+      setProject: (nextProj) => {
+        pausePlayback();
+        project = deepClone(nextProj);
+        selectedSceneIndex = 0;
+        currentTime = 0;
+        syncBrandInputs();
+        syncEditorFromScene();
+        renderSceneList();
+        renderFrame(0);
+      },
+      setSize: (w, h) => {
+        canvas.width = w;
+        canvas.height = h;
+      },
+      getTotalDuration: () => getTotalDuration(),
+      renderFrameToDataUrl: (t, quality = 0.92) => {
+        currentTime = t;
+        renderFrame(t);
+        return canvas.toDataURL('image/jpeg', quality);
+      }
+    };
+  })();
+  </script>
+</body>
+</html>

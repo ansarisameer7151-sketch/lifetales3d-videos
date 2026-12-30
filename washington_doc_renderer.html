@@ -1,0 +1,1408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Washington Crossing the Delaware — 2D Documentary Renderer</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #0d1117; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: auto; max-height: 100vh; margin: 0 auto; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1280" height="720"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    const W = 1280;
+    const H = 720;
+    const INK = '#16110e';
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    let project = { title: 'George Washington', channel: 'LifeTales3D', handle: '@LifeTales3D-v6n', scenes: [] };
+    let logoImg = null;
+    let logoReady = false;
+
+    // Seeded deterministic particles (snow, dust, embers)
+    const particles = Array.from({ length: 85 }, (_, i) => ({
+      x: ((i * 73.13) % 100) / 100,
+      y: ((i * 41.77) % 100) / 100,
+      r: 1.8 + (i % 5) * 0.9,
+      speed: 0.06 + (i % 9) * 0.018,
+      drift: 0.02 + (i % 6) * 0.012,
+      phase: i * 1.19
+    }));
+
+    function fillStroke(c, fill, stroke = INK, lw = 3.6) {
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke && lw > 0) {
+        c.strokeStyle = stroke;
+        c.lineWidth = lw;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.stroke();
+      }
+    }
+
+    function roundRect(c, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      c.beginPath();
+      c.moveTo(x + rr, y);
+      c.lineTo(x + w - rr, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + rr);
+      c.lineTo(x + w, y + h - rr);
+      c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      c.lineTo(x + rr, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - rr);
+      c.lineTo(x, y + rr);
+      c.quadraticCurveTo(x, y, x + rr, y);
+      c.closePath();
+    }
+
+    function drawCloud(c, x, y, s, color) {
+      c.save();
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(x, y, 28 * s, 0, Math.PI * 2);
+      c.arc(x + 28 * s, y - 10 * s, 32 * s, 0, Math.PI * 2);
+      c.arc(x + 60 * s, y, 24 * s, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+
+    function drawPineTree(c, x, y, h, snow = true) {
+      // Trunk
+      c.beginPath();
+      c.rect(x - 7, y - 22, 14, 26);
+      fillStroke(c, '#5c3c24', INK, 3);
+      // 3 foliage tiers
+      for (let i = 0; i < 3; i++) {
+        const ty = y - 18 - i * (h * 0.25);
+        const tw = h * (0.44 - i * 0.085);
+        const th = h * 0.36;
+        c.beginPath();
+        c.moveTo(x, ty - th);
+        c.lineTo(x + tw, ty);
+        c.lineTo(x - tw, ty);
+        c.closePath();
+        fillStroke(c, i === 2 ? '#23593f' : '#1b4733', INK, 3);
+        if (snow) {
+          c.beginPath();
+          c.moveTo(x, ty - th);
+          c.lineTo(x + tw * 0.42, ty - th * 0.56);
+          c.lineTo(x + tw * 0.14, ty - th * 0.48);
+          c.lineTo(x, ty - th * 0.62);
+          c.lineTo(x - tw * 0.16, ty - th * 0.48);
+          c.lineTo(x - tw * 0.42, ty - th * 0.56);
+          c.closePath();
+          c.fillStyle = '#e8f1f8';
+          c.fill();
+        }
+      }
+    }
+
+    function drawFlame(c, cx, baseY, w, h) {
+      c.beginPath();
+      c.moveTo(cx - w / 2, baseY);
+      c.quadraticCurveTo(cx - w * 0.58, baseY - h * 0.58, cx, baseY - h);
+      c.quadraticCurveTo(cx + w * 0.58, baseY - h * 0.58, cx + w / 2, baseY);
+      c.closePath();
+      c.fillStyle = '#f97316';
+      c.fill();
+
+      c.beginPath();
+      c.moveTo(cx - w * 0.28, baseY);
+      c.quadraticCurveTo(cx - w * 0.28, baseY - h * 0.45, cx, baseY - h * 0.68);
+      c.quadraticCurveTo(cx + w * 0.28, baseY - h * 0.45, cx + w * 0.28, baseY);
+      c.closePath();
+      c.fillStyle = '#fde047';
+      c.fill();
+    }
+
+    function drawColonialFlag(c, x, y, globalT, scale = 1) {
+      c.save();
+      c.translate(x, y);
+      c.scale(scale, scale);
+      // Pole
+      c.strokeStyle = INK;
+      c.lineWidth = 7;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -155); c.stroke();
+      c.strokeStyle = '#7c5332';
+      c.lineWidth = 4;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -155); c.stroke();
+      c.beginPath(); c.arc(0, -158, 6, 0, Math.PI * 2); fillStroke(c, '#f3c63d', INK, 2.5);
+
+      // Waving flag stripes
+      const wave = Math.sin(globalT * 5.2) * 8;
+      const w = 112, h = 68;
+      c.save();
+      c.beginPath();
+      c.moveTo(0, -150);
+      c.quadraticCurveTo(w * 0.5, -150 + wave, w, -150 - wave * 0.6);
+      c.lineTo(w, -150 + h - wave * 0.6);
+      c.quadraticCurveTo(w * 0.5, -150 + h + wave, 0, -150 + h);
+      c.closePath();
+      c.fillStyle = '#ffffff';
+      c.fill();
+      c.clip();
+      for (let i = 0; i < 13; i += 2) {
+        c.fillStyle = '#b91c1c';
+        c.fillRect(0, -150 + (h / 13) * i, w + 10, h / 13 + 0.8);
+      }
+      // Canton blue
+      c.fillStyle = '#1d3557';
+      c.fillRect(0, -150, 48, h * 0.54);
+      // Circle of 13 stars
+      c.fillStyle = '#ffffff';
+      for (let s = 0; s < 13; s++) {
+        const a = (s * Math.PI * 2) / 13;
+        c.beginPath();
+        c.arc(24 + Math.cos(a) * 12, -132 + Math.sin(a) * 11, 1.8, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+
+      // Flag outline
+      c.beginPath();
+      c.moveTo(0, -150);
+      c.quadraticCurveTo(w * 0.5, -150 + wave, w, -150 - wave * 0.6);
+      c.lineTo(w, -150 + h - wave * 0.6);
+      c.quadraticCurveTo(w * 0.5, -150 + h + wave, 0, -150 + h);
+      c.closePath();
+      c.strokeStyle = INK;
+      c.lineWidth = 3;
+      c.stroke();
+      c.restore();
+    }
+
+    function drawIceFloe(c, x, y, w, h, globalT, phase) {
+      const bob = Math.sin(globalT * 2.1 + phase) * 3;
+      c.save();
+      c.translate(x, y + bob);
+      c.beginPath();
+      c.moveTo(-w * 0.5, 0);
+      c.lineTo(-w * 0.34, -h * 0.8);
+      c.lineTo(w * 0.05, -h);
+      c.lineTo(w * 0.42, -h * 0.55);
+      c.lineTo(w * 0.5, h * 0.15);
+      c.lineTo(w * 0.18, h * 0.45);
+      c.lineTo(-w * 0.32, h * 0.38);
+      c.closePath();
+      fillStroke(c, '#d7ebf7', '#1e3a5f', 2.8);
+      c.beginPath();
+      c.moveTo(-w * 0.32, -h * 0.72);
+      c.lineTo(w * 0.04, -h * 0.9);
+      c.lineTo(w * 0.25, -h * 0.3);
+      c.lineTo(-w * 0.22, -h * 0.15);
+      c.closePath();
+      c.fillStyle = '#f1f8fd';
+      c.fill();
+      c.restore();
+    }
+
+    function drawColonialHouse(c, x, y, w, h, bodyColor = '#b0563f', roofColor = '#403434', snow = false) {
+      // Body
+      c.beginPath();
+      c.rect(x, y, w, h);
+      fillStroke(c, bodyColor, INK, 3.5);
+      // Roof
+      c.beginPath();
+      c.moveTo(x - 14, y);
+      c.lineTo(x + w / 2, y - 56);
+      c.lineTo(x + w + 14, y);
+      c.closePath();
+      fillStroke(c, roofColor, INK, 3.5);
+      if (snow) {
+        c.beginPath();
+        c.moveTo(x - 14, y);
+        c.lineTo(x + w / 2, y - 56);
+        c.lineTo(x + w + 14, y);
+        c.lineTo(x + w - 4, y);
+        c.lineTo(x + w / 2, y - 40);
+        c.lineTo(x + 4, y);
+        c.closePath();
+        c.fillStyle = '#eaf2fa';
+        c.fill();
+      }
+      // Door
+      c.beginPath();
+      c.rect(x + w / 2 - 16, y + h - 52, 32, 52);
+      fillStroke(c, '#5c3c24', INK, 2.8);
+      // Warm glowing windows
+      const cols = Math.max(2, Math.floor(w / 62));
+      for (let r = 0; r < 2; r++) {
+        for (let k = 0; k < cols; k++) {
+          const wx = x + 18 + k * ((w - 36 - 24) / Math.max(1, cols - 1));
+          const wy = y + 20 + r * 52;
+          if (r === 1 && Math.abs(wx + 12 - (x + w / 2)) < 26) continue;
+          c.beginPath();
+          c.rect(wx, wy, 24, 30);
+          fillStroke(c, '#f8d87b', INK, 2.5);
+          c.strokeStyle = INK;
+          c.lineWidth = 2;
+          c.beginPath();
+          c.moveTo(wx + 12, wy); c.lineTo(wx + 12, wy + 30);
+          c.moveTo(wx, wy + 15); c.lineTo(wx + 24, wy + 15);
+          c.stroke();
+        }
+      }
+    }
+
+    // =========================================================================
+    // 2D CARTOON 1776 CHARACTERS (Rounded shoulders, arms cleanly in front)
+    // =========================================================================
+    function drawCharacter(c, type, emotion, pose, x, y, scale, globalT, localT) {
+      if (!type || type === 'none') return;
+      c.save();
+
+      let ox = 0;
+      let oy = Math.sin(globalT * 2.8 + x * 0.01) * 3;
+      let rot = 0;
+
+      if (pose === 'shivering') {
+        ox = Math.sin(globalT * 28 + x) * 2.2;
+      } else if (pose === 'marching') {
+        oy = Math.abs(Math.sin(globalT * 6.8)) * -7;
+        rot = Math.sin(globalT * 6.8) * 0.025;
+      } else if (pose === 'cheer') {
+        oy = -Math.abs(Math.sin(globalT * 5.2)) * 12;
+      } else if (pose === 'surprised') {
+        oy = -Math.abs(Math.sin(globalT * 8)) * 5;
+      } else if (pose === 'rowing') {
+        ox = Math.sin(globalT * 2.6 + x * 0.02) * 8;
+        rot = Math.sin(globalT * 2.6 + x * 0.02) * 0.07;
+      } else if (pose === 'hero_bow') {
+        oy = Math.sin(globalT * 2.2) * 2;
+      }
+
+      c.translate(x + ox, y + oy);
+      c.rotate(rot);
+      c.scale(scale, scale);
+
+      // Ground shadow
+      if (pose !== 'rowing' && pose !== 'hero_bow') {
+        c.fillStyle = 'rgba(0,0,0,0.22)';
+        c.beginPath();
+        c.ellipse(0, 118, 44, 11, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      const palMap = {
+        washington: { coat: '#1e3557', lapel: '#e7d5ad', pants: '#e9dec2', boot: '#241a15', skin: '#f2c49c', hair: '#e5e7eb' },
+        continental: { coat: '#2b4a70', lapel: '#d9c496', pants: '#d5c7a8', boot: '#3a2417', skin: '#efc098', hair: '#5a3a22' },
+        british: { coat: '#b91c1c', lapel: '#f3f4f6', pants: '#f3f4f6', boot: '#1f1b1a', skin: '#f3c59e', hair: '#e5e7eb' },
+        hessian: { coat: '#1d4ed8', lapel: '#dc2626', pants: '#f4efe2', boot: '#1f1b1a', skin: '#f0bf96', hair: '#4a2f1d' },
+        colonist: { coat: '#6b4c35', lapel: '#f0e2be', pants: '#4a3628', boot: '#2b1e16', skin: '#f2c59d', hair: '#4f331d' },
+        artist: { coat: '#5b4232', lapel: '#f4efe2', pants: '#2d3748', boot: '#1f1b1a', skin: '#f0c099', hair: '#3b2416' }
+      };
+      const pal = palMap[type] || palMap.continental;
+
+      // Legs (hidden if inside boat rowing)
+      if (pose !== 'rowing') {
+        const swing = pose === 'marching' ? Math.sin(globalT * 6.8) * 12 : 0;
+        roundRect(c, -21, 56, 16, 48 + swing * 0.2, 6);
+        fillStroke(c, pal.pants, INK, 3.4);
+        roundRect(c, 5, 56, 16, 48 - swing * 0.2, 6);
+        fillStroke(c, pal.pants, INK, 3.4);
+        roundRect(c, -25, 97 + swing * 0.2, 23, 18, 5);
+        fillStroke(c, pal.boot, INK, 3.4);
+        roundRect(c, 2, 97 - swing * 0.2, 23, 18, 5);
+        fillStroke(c, pal.boot, INK, 3.4);
+      }
+
+      // Rounded-shoulder torso/coat
+      c.beginPath();
+      c.moveTo(-34, -44);
+      c.quadraticCurveTo(-48, -44, -48, -26);
+      c.lineTo(-50, 72);
+      c.lineTo(50, 72);
+      c.lineTo(48, -26);
+      c.quadraticCurveTo(48, -44, 34, -44);
+      c.closePath();
+      fillStroke(c, pal.coat, INK, 3.8);
+
+      // Front lapels / waistcoat / crossbelts
+      c.beginPath();
+      c.moveTo(-16, -42);
+      c.lineTo(16, -42);
+      c.lineTo(14, 70);
+      c.lineTo(-14, 70);
+      c.closePath();
+      fillStroke(c, pal.lapel, INK, 2.8);
+
+      // Buttons
+      c.fillStyle = type === 'washington' ? '#e8b525' : INK;
+      for (let by = -20; by <= 46; by += 18) {
+        c.beginPath(); c.arc(-22, by, 3, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(22, by, 3, 0, Math.PI * 2); c.fill();
+      }
+
+      if (type === 'washington') {
+        // Gold epaulets
+        c.beginPath(); c.ellipse(-38, -38, 15, 9, -0.15, 0, Math.PI * 2); fillStroke(c, '#f0c237', INK, 2.8);
+        c.beginPath(); c.ellipse(38, -38, 15, 9, 0.15, 0, Math.PI * 2); fillStroke(c, '#f0c237', INK, 2.8);
+        // White cravat ruffle
+        c.beginPath(); c.moveTo(-12, -44); c.lineTo(12, -44); c.lineTo(0, -24); c.closePath();
+        fillStroke(c, '#ffffff', INK, 2.5);
+        // Blue commander sash
+        c.beginPath();
+        c.moveTo(-36, -42); c.lineTo(-22, -42); c.lineTo(28, 66); c.lineTo(14, 66);
+        c.closePath();
+        fillStroke(c, '#60a5fa', INK, 2.5);
+      } else if (type === 'british' || type === 'hessian') {
+        // White X crossbelts
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = 10;
+        c.beginPath();
+        c.moveTo(-36, -38); c.lineTo(36, 52);
+        c.moveTo(36, -38); c.lineTo(-36, 52);
+        c.stroke();
+        c.strokeStyle = INK;
+        c.lineWidth = 2.5;
+        c.beginPath(); c.arc(0, 8, 8, 0, Math.PI * 2); fillStroke(c, '#f3c63d', INK, 2.4);
+      } else if (type === 'continental' && pose === 'shivering') {
+        // Winter scarf
+        roundRect(c, -26, -48, 52, 16, 6);
+        fillStroke(c, '#b45309', INK, 2.6);
+      }
+
+      // Arms drawn in front of torso
+      let lAng = 0.24, rAng = -0.24;
+      if (pose === 'commanding') { lAng = 0.25; rAng = -1.05 + Math.sin(globalT * 3) * 0.08; }
+      else if (pose === 'hero_bow') { lAng = 0.15; rAng = -0.68; }
+      else if (pose === 'spyglass') { lAng = 0.22; rAng = -1.42; }
+      else if (pose === 'talking') { lAng = 0.22; rAng = -0.45 + Math.sin(globalT * 9) * 0.25; }
+      else if (pose === 'thinking') { lAng = 0.2; rAng = -1.3; }
+      else if (pose === 'cheer') { lAng = 2.35 + Math.sin(globalT * 8) * 0.15; rAng = -2.35 - Math.sin(globalT * 8) * 0.15; }
+      else if (pose === 'surrender') { lAng = 2.55; rAng = -2.55; }
+      else if (pose === 'surprised') { lAng = 1.9; rAng = -1.9; }
+      else if (pose === 'protest') { lAng = 0.3; rAng = -2.0 + Math.sin(globalT * 7) * 0.18; }
+      else if (pose === 'shivering') { lAng = -0.55; rAng = 0.55; }
+      else if (pose === 'aim') { lAng = -0.9; rAng = -1.45; }
+      else if (pose === 'rowing') { lAng = 0.5 + Math.sin(globalT * 2.6) * 0.35; rAng = -0.5 - Math.sin(globalT * 2.6) * 0.35; }
+      else if (pose === 'paint') { lAng = 0.25; rAng = -1.1 + Math.sin(globalT * 4.5) * 0.22; }
+
+      // Left arm
+      c.save();
+      c.translate(-40, -28);
+      c.rotate(lAng);
+      roundRect(c, -10, -4, 20, 56, 9);
+      fillStroke(c, pal.coat, INK, 3.4);
+      c.beginPath(); c.arc(0, 54, 10, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.1);
+      if (type === 'artist') {
+        c.beginPath(); c.ellipse(-6, 56, 22, 14, 0.2, 0, Math.PI * 2);
+        fillStroke(c, '#d2a679', INK, 2.8);
+        ['#dc2626', '#2563eb', '#facc15', '#16a34a'].forEach((col, i) => {
+          c.fillStyle = col;
+          c.beginPath(); c.arc(-16 + i * 7, 54 + (i % 2) * 5, 3, 0, Math.PI * 2); c.fill();
+        });
+      }
+      c.restore();
+
+      // Right arm + props
+      c.save();
+      c.translate(40, -28);
+      c.rotate(rAng);
+      roundRect(c, -10, -4, 20, 56, 9);
+      fillStroke(c, pal.coat, INK, 3.4);
+      c.beginPath(); c.arc(0, 54, 10, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.1);
+
+      if (pose === 'spyglass') {
+        roundRect(c, -4, 52, 46, 12, 4);
+        fillStroke(c, '#d4af37', INK, 2.8);
+      } else if (pose === 'scroll') {
+        roundRect(c, -8, 48, 28, 14, 6);
+        fillStroke(c, '#f5e6be', INK, 2.6);
+      } else if (pose === 'protest') {
+        c.save();
+        c.translate(0, 54);
+        c.rotate(-rAng);
+        c.strokeStyle = INK; c.lineWidth = 4;
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -68); c.stroke();
+        roundRect(c, -40, -106, 80, 40, 6);
+        fillStroke(c, '#f4e3b8', INK, 2.8);
+        c.fillStyle = '#991b1b'; c.font = '900 13px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('NO TAX!', 0, -86);
+        c.restore();
+      } else if (pose === 'paint') {
+        c.strokeStyle = '#6b4226'; c.lineWidth = 5;
+        c.beginPath(); c.moveTo(0, 54); c.lineTo(2, 8); c.stroke();
+        c.beginPath(); c.ellipse(2, 4, 5, 9, 0, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2);
+      } else if (pose === 'aim' || pose === 'guard') {
+        c.strokeStyle = '#5c3c24'; c.lineWidth = 7;
+        c.beginPath(); c.moveTo(-6, 54); c.lineTo(-6, -68); c.stroke();
+        c.strokeStyle = '#9ca3af'; c.lineWidth = 4;
+        c.beginPath(); c.moveTo(-6, -68); c.lineTo(-6, -104); c.stroke();
+      } else if (type === 'washington' && (pose === 'commanding' || pose === 'hero_bow')) {
+        c.save();
+        c.translate(2, 54);
+        c.rotate(0.6);
+        roundRect(c, -4, -64, 8, 60, 3);
+        fillStroke(c, '#d1d5db', INK, 2.6);
+        roundRect(c, -12, -6, 24, 8, 3);
+        fillStroke(c, '#e8b525', INK, 2.4);
+        c.restore();
+      }
+      c.restore();
+
+      // Side hair curls (drawn BEHIND head so they frame the face naturally)
+      if (type === 'washington' || type === 'british') {
+        c.beginPath(); c.ellipse(-45, -90, 9, 18, 0.12, 0, Math.PI * 2); fillStroke(c, pal.hair, INK, 3);
+        c.beginPath(); c.ellipse(45, -90, 9, 18, -0.12, 0, Math.PI * 2); fillStroke(c, pal.hair, INK, 3);
+        c.beginPath(); c.arc(-43, -72, 7.5, 0, Math.PI * 2); fillStroke(c, pal.hair, INK, 2.6);
+        c.beginPath(); c.arc(43, -72, 7.5, 0, Math.PI * 2); fillStroke(c, pal.hair, INK, 2.6);
+      }
+
+      // Ears
+      c.beginPath(); c.arc(-47, -94, 9.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.2);
+      c.beginPath(); c.arc(47, -94, 9.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.2);
+
+      // Head
+      c.beginPath();
+      c.ellipse(0, -98, 46, 44, 0, 0, Math.PI * 2);
+      fillStroke(c, pal.skin, INK, 3.8);
+
+      // Hats / Headgear
+      if (type === 'washington' || type === 'continental' || type === 'colonist') {
+        // Iconic Tricorn Hat!
+        const hatCol = type === 'colonist' ? '#3d2c22' : '#1f2430';
+        c.beginPath();
+        c.moveTo(-64, -118);
+        c.quadraticCurveTo(-30, -162, 0, -158);
+        c.quadraticCurveTo(30, -162, 64, -118);
+        c.quadraticCurveTo(0, -108, -64, -118);
+        c.closePath();
+        fillStroke(c, hatCol, INK, 3.8);
+        if (type === 'washington') {
+          // Gold hat trim + cockade button
+          c.strokeStyle = '#f3c63d'; c.lineWidth = 3;
+          c.beginPath(); c.moveTo(-54, -122); c.quadraticCurveTo(0, -148, 54, -122); c.stroke();
+          c.beginPath(); c.arc(0, -138, 7, 0, Math.PI * 2); fillStroke(c, '#f3c63d', INK, 2.2);
+        }
+      } else if (type === 'hessian') {
+        // Tall pointed Hessian brass mitre cap!
+        c.beginPath();
+        c.moveTo(-42, -122);
+        c.lineTo(0, -192);
+        c.lineTo(42, -122);
+        c.closePath();
+        fillStroke(c, '#facc15', INK, 3.6);
+        c.beginPath(); c.arc(0, -146, 10, 0, Math.PI * 2); fillStroke(c, '#b91c1c', INK, 2.4);
+        // Mustache
+        c.strokeStyle = '#3b2416'; c.lineWidth = 5; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(-18, -78); c.quadraticCurveTo(0, -86, 18, -78); c.stroke();
+      } else if (type === 'british') {
+        // Tall British black cap / bearskin with gold badge
+        roundRect(c, -40, -172, 80, 56, 22);
+        fillStroke(c, '#1c1b1d', INK, 3.6);
+        c.beginPath(); c.ellipse(0, -122, 46, 8, 0, 0, Math.PI * 2); fillStroke(c, '#1c1b1d', INK, 3);
+        c.beginPath(); c.arc(0, -140, 8, 0, Math.PI * 2); fillStroke(c, '#f3c63d', INK, 2.2);
+      } else if (type === 'artist') {
+        // Painter beret
+        c.beginPath();
+        c.ellipse(-4, -134, 52, 20, -0.1, 0, Math.PI * 2);
+        fillStroke(c, '#7c2d12', INK, 3.5);
+        c.beginPath(); c.arc(-2, -153, 6, 0, Math.PI * 2); fillStroke(c, '#7c2d12', INK, 2.6);
+      }
+
+      // Eyes (blinking!)
+      const blink = Math.sin(globalT * 2.1 + x * 0.05) > 0.965;
+      if (blink) {
+        c.strokeStyle = INK; c.lineWidth = 3.2;
+        c.beginPath();
+        c.moveTo(-22, -98); c.lineTo(-8, -98);
+        c.moveTo(8, -98); c.lineTo(22, -98);
+        c.stroke();
+      } else {
+        const er = emotion === 'shocked' ? 10.5 : 8.8;
+        c.beginPath(); c.arc(-15, -98, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.8);
+        c.beginPath(); c.arc(15, -98, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.8);
+        const ps = Math.sin(globalT * 0.8) * 1.4;
+        const pr = emotion === 'shocked' ? 3 : 4;
+        c.fillStyle = INK;
+        c.beginPath(); c.arc(-15 + ps, -98, pr, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(15 + ps, -98, pr, 0, Math.PI * 2); c.fill();
+      }
+
+      // Eyebrows
+      c.strokeStyle = INK; c.lineWidth = 4; c.lineCap = 'round';
+      if (emotion === 'angry' || emotion === 'determined') {
+        c.beginPath();
+        c.moveTo(-25, -114); c.lineTo(-6, -108);
+        c.moveTo(25, -114); c.lineTo(6, -108);
+        c.stroke();
+      } else if (emotion === 'worried' || emotion === 'sad') {
+        c.beginPath();
+        c.moveTo(-25, -108); c.lineTo(-6, -116);
+        c.moveTo(25, -108); c.lineTo(6, -116);
+        c.stroke();
+      } else if (emotion === 'shocked') {
+        c.beginPath();
+        c.moveTo(-25, -119); c.lineTo(-6, -119);
+        c.moveTo(6, -119); c.lineTo(25, -119);
+        c.stroke();
+      } else {
+        c.beginPath();
+        c.moveTo(-24, -112); c.lineTo(-7, -112);
+        c.moveTo(7, -112); c.lineTo(24, -112);
+        c.stroke();
+      }
+
+      // Mouth (lip sync when talking!)
+      const my = -72;
+      if (pose === 'talking') {
+        const open = 3.5 + Math.abs(Math.sin(globalT * 13)) * 8;
+        c.beginPath(); c.ellipse(0, my, 9, open, 0, 0, Math.PI * 2); fillStroke(c, '#591616', INK, 2.8);
+      } else if (emotion === 'shocked' || pose === 'surprised') {
+        c.beginPath(); c.ellipse(0, my, 8, 10, 0, 0, Math.PI * 2); fillStroke(c, '#591616', INK, 2.8);
+      } else if (emotion === 'worried' || emotion === 'sad') {
+        c.strokeStyle = INK; c.lineWidth = 3.4;
+        c.beginPath(); c.moveTo(-14, my + 4); c.quadraticCurveTo(0, my - 6, 14, my + 4); c.stroke();
+      } else if (emotion === 'determined') {
+        c.strokeStyle = INK; c.lineWidth = 3.6;
+        c.beginPath(); c.moveTo(-14, my + 1); c.lineTo(14, my - 2); c.stroke();
+      } else {
+        c.strokeStyle = INK; c.lineWidth = 3.4;
+        c.beginPath(); c.moveTo(-13, my - 1); c.quadraticCurveTo(0, my + 9, 13, my - 1); c.stroke();
+      }
+
+      // Sweat drop on worried/shocked
+      if (emotion === 'worried' || emotion === 'shocked') {
+        const dy = -114 + ((globalT * 18) % 12);
+        c.beginPath();
+        c.moveTo(32, dy - 7); c.quadraticCurveTo(39, dy + 4, 32, dy + 7); c.quadraticCurveTo(25, dy + 4, 32, dy - 7);
+        fillStroke(c, '#7dd3fc', INK, 2);
+      }
+
+      c.restore();
+    }
+
+    // =========================================================================
+    // 16:9 WIDE DOCUMENTARY SCENES
+    // =========================================================================
+    function drawCrossingScene(c, isDawn, scene, t, localT) {
+      // Sky
+      const sky = c.createLinearGradient(0, 0, 0, 440);
+      if (isDawn) {
+        sky.addColorStop(0, '#1e3a5f');
+        sky.addColorStop(0.55, '#a8556a');
+        sky.addColorStop(1, '#f4b16e');
+      } else {
+        sky.addColorStop(0, '#091224');
+        sky.addColorStop(0.65, '#1b3054');
+        sky.addColorStop(1, '#2f4c75');
+      }
+      c.fillStyle = sky;
+      c.fillRect(0, 0, W, 440);
+
+      // Moon or rising sun
+      if (isDawn) {
+        c.beginPath(); c.arc(930, 310, 72, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(255, 232, 160, 0.85)'; c.fill();
+      } else {
+        c.beginPath(); c.arc(960, 145, 42, 0, Math.PI * 2);
+        c.fillStyle = '#f8efd4'; c.fill();
+        c.beginPath(); c.arc(976, 134, 36, 0, Math.PI * 2);
+        c.fillStyle = '#12223d'; c.fill();
+      }
+      drawCloud(c, 220 + ((t * 10) % 140), 140, 1.3, isDawn ? 'rgba(255,210,180,0.22)' : 'rgba(130,160,200,0.16)');
+      drawCloud(c, 780 - ((t * 8) % 120), 195, 1.1, isDawn ? 'rgba(255,210,180,0.18)' : 'rgba(130,160,200,0.14)');
+
+      // Distant snowy New Jersey riverbank & pine trees
+      c.beginPath();
+      c.moveTo(0, 360);
+      c.quadraticCurveTo(320, 315, 640, 355);
+      c.quadraticCurveTo(960, 310, W, 350);
+      c.lineTo(W, 430); c.lineTo(0, 430); c.closePath();
+      fillStroke(c, isDawn ? '#9fb5cc' : '#304766', INK, 3);
+      for (let i = 0; i < 12; i++) {
+        drawPineTree(c, 60 + i * 112, 365 + (i % 3) * 8, 72 + (i % 2) * 20, true);
+      }
+
+      // Icy Delaware River
+      const water = c.createLinearGradient(0, 390, 0, H);
+      water.addColorStop(0, isDawn ? '#386085' : '#18324e');
+      water.addColorStop(1, isDawn ? '#1d3a58' : '#0b1929');
+      c.fillStyle = water;
+      c.fillRect(0, 390, W, H - 390);
+
+      // Wave ripples
+      c.strokeStyle = isDawn ? 'rgba(255,230,190,0.22)' : 'rgba(170,210,245,0.18)';
+      c.lineWidth = 3;
+      for (let r = 0; r < 10; r++) {
+        const wy = 415 + r * 30;
+        const shift = Math.sin(t * 1.4 + r) * 22;
+        c.beginPath();
+        c.moveTo(-20 + shift, wy);
+        for (let wx = 0; wx < W + 120; wx += 160) {
+          c.quadraticCurveTo(wx + 40 + shift, wy - 8, wx + 80 + shift, wy);
+          c.quadraticCurveTo(wx + 120 + shift, wy + 8, wx + 160 + shift, wy);
+        }
+        c.stroke();
+      }
+
+      // Background ice floes
+      drawIceFloe(c, ((180 - t * 24) % 1480 + 1480) % 1480 - 100, 445, 110, 22, t, 0);
+      drawIceFloe(c, ((760 - t * 18) % 1480 + 1480) % 1480 - 100, 425, 86, 18, t, 1.5);
+      drawIceFloe(c, ((1150 - t * 26) % 1480 + 1480) % 1480 - 100, 455, 130, 24, t, 3.1);
+
+      // Rocking wooden Durham Boat!
+      const boatBob = Math.sin(t * 1.8) * 6;
+      const boatRot = Math.sin(t * 1.4) * 0.02;
+      c.save();
+      c.translate(640, 470 + boatBob);
+      c.rotate(boatRot);
+
+      // Flag standing inside boat behind Washington (pole grounded inside hull)
+      c.strokeStyle = INK; c.lineWidth = 8;
+      c.beginPath(); c.moveTo(-65, -20); c.lineTo(-65, -84); c.stroke();
+      c.strokeStyle = '#7c5332'; c.lineWidth = 4.5;
+      c.beginPath(); c.moveTo(-65, -20); c.lineTo(-65, -84); c.stroke();
+      drawColonialFlag(c, -65, -80, t, 1.15);
+
+      // Characters inside boat (properly layered behind front gunwale!)
+      drawCharacter(c, 'continental', scene.char2Emotion || 'determined', 'rowing', -235, -35, 0.92, t, localT);
+      drawCharacter(c, 'continental', 'worried', 'rowing', -135, -38, 0.95, t, localT);
+      drawCharacter(c, 'continental', 'determined', 'rowing', 35, -38, 0.95, t, localT);
+      drawCharacter(c, 'washington', scene.char1Emotion || 'determined', scene.char1Pose || 'hero_bow', 180, -68, 1.12, t, localT);
+
+      // Hull front
+      c.beginPath();
+      c.moveTo(-360, -18);
+      c.lineTo(355, -24);
+      c.lineTo(415, -72); // iconic pointed bow
+      c.lineTo(315, 68);
+      c.lineTo(-290, 68);
+      c.lineTo(-405, -42); // stern
+      c.closePath();
+      fillStroke(c, '#6b4226', INK, 4.5);
+
+      // Wooden plank lines
+      c.strokeStyle = '#4a2c16'; c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(-365, 8); c.lineTo(370, 8);
+      c.moveTo(-320, 38); c.lineTo(335, 38);
+      c.stroke();
+
+      // Oars sticking into river
+      const oarSwing = Math.sin(t * 2.6) * 0.25;
+      [-225, -125, 45].forEach((ox) => {
+        c.save();
+        c.translate(ox, 0);
+        c.rotate(0.65 + oarSwing);
+        c.strokeStyle = INK; c.lineWidth = 10;
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 118); c.stroke();
+        c.strokeStyle = '#9c6c46'; c.lineWidth = 5;
+        c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 118); c.stroke();
+        c.restore();
+      });
+
+      // Glowing bow lantern
+      const glow = c.createRadialGradient(380, -56, 4, 380, -56, 130);
+      glow.addColorStop(0, 'rgba(255, 220, 110, 0.75)');
+      glow.addColorStop(1, 'rgba(255, 180, 60, 0)');
+      c.fillStyle = glow;
+      c.beginPath(); c.arc(380, -56, 130, 0, Math.PI * 2); c.fill();
+      roundRect(c, 370, -68, 20, 26, 4);
+      fillStroke(c, '#fde047', INK, 3);
+      c.restore();
+
+      // Foreground drifting ice floes
+      drawIceFloe(c, ((260 - t * 38) % 1560 + 1560) % 1560 - 120, 565, 150, 30, t, 2.2);
+      drawIceFloe(c, ((960 - t * 32) % 1560 + 1560) % 1560 - 120, 595, 175, 34, t, 4.4);
+      drawIceFloe(c, ((1320 - t * 44) % 1560 + 1560) % 1560 - 120, 550, 110, 24, t, 0.7);
+    }
+
+    function drawColoniesMapScene(c, scene, t, localT) {
+      const bg = c.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 760);
+      bg.addColorStop(0, '#ebd8b0');
+      bg.addColorStop(1, '#b48d56');
+      c.fillStyle = bg;
+      c.fillRect(0, 0, W, H);
+
+      // Map frame
+      c.save();
+      roundRect(c, 70, 55, W - 140, H - 180, 18);
+      fillStroke(c, '#77a4ba', INK, 5);
+      c.clip();
+
+      // Sea waves
+      c.strokeStyle = 'rgba(255,255,255,0.24)'; c.lineWidth = 2.5;
+      for (let i = 0; i < 12; i++) {
+        const wy = 95 + i * 44;
+        const sh = Math.sin(t * 1.1 + i) * 14;
+        c.beginPath();
+        c.moveTo(80 + sh, wy);
+        c.quadraticCurveTo(600 + sh, wy - 10, 1200 + sh, wy);
+        c.stroke();
+      }
+
+      // Stylized US East Coast landmass
+      c.beginPath();
+      c.moveTo(60, 50);
+      c.lineTo(840, 50);
+      c.quadraticCurveTo(870, 115, 790, 155); // New England
+      c.quadraticCurveTo(750, 195, 715, 225); // NY
+      c.quadraticCurveTo(695, 265, 675, 290); // NJ / Delaware
+      c.quadraticCurveTo(655, 345, 620, 390); // VA
+      c.quadraticCurveTo(585, 455, 535, 520); // Carolinas / GA
+      c.lineTo(60, 580);
+      c.closePath();
+      fillStroke(c, '#dcc799', INK, 4.5);
+
+      // 13 Colonies shaded highlight
+      const pulse = 0.25 + 0.08 * Math.sin(t * 2.5);
+      c.beginPath();
+      c.moveTo(620, 75); c.lineTo(810, 75); c.lineTo(720, 225); c.lineTo(655, 330); c.lineTo(545, 505); c.lineTo(445, 480); c.lineTo(525, 280); c.closePath();
+      c.fillStyle = scene.mapMode === 'retreat' ? `rgba(185, 28, 28, ${pulse + 0.1})` : `rgba(29, 78, 216, ${pulse})`;
+      c.fill();
+      c.setLineDash([8, 6]);
+      c.strokeStyle = scene.mapMode === 'retreat' ? '#991b1b' : '#1e3a8a';
+      c.lineWidth = 3.5;
+      c.stroke();
+      c.setLineDash([]);
+
+      // Key city pins
+      const cities = [
+        { name: 'BOSTON', x: 765, y: 138 },
+        { name: 'NEW YORK', x: 705, y: 205 },
+        { name: 'PRINCETON', x: 678, y: 245 },
+        { name: 'TRENTON', x: 660, y: 274 },
+        { name: 'PHILADELPHIA', x: 625, y: 298 },
+        { name: 'VIRGINIA', x: 565, y: 375 }
+      ];
+      cities.forEach((ct) => {
+        const isFocus = (scene.mapMode === 'crossing' || scene.mapMode === 'crucial_days') && (ct.name === 'TRENTON' || ct.name === 'PRINCETON');
+        c.beginPath();
+        c.arc(ct.x, ct.y, isFocus ? 10 + Math.sin(t * 6) * 2.5 : 7, 0, Math.PI * 2);
+        fillStroke(c, isFocus ? '#facc15' : '#dc2626', INK, 2.5);
+        c.fillStyle = INK;
+        c.font = '800 15px sans-serif';
+        c.textAlign = 'left';
+        c.fillText(ct.name, ct.x + 14, ct.y + 5);
+      });
+
+      // Animated arrows based on mapMode
+      const ap = Math.min(1, localT / 3.5);
+      if (scene.mapMode === 'retreat') {
+        drawMapArrow(c, 705, 205, 625, 298, ap, '#b91c1c');
+      } else if (scene.mapMode === 'crossing') {
+        drawMapArrow(c, 625, 298, 660, 274, ap, '#1d4ed8');
+      } else if (scene.mapMode === 'crucial_days') {
+        drawMapArrow(c, 625, 298, 660, 274, Math.min(1, ap * 1.6), '#1d4ed8');
+        drawMapArrow(c, 660, 274, 678, 245, Math.max(0, Math.min(1, (ap - 0.35) * 1.6)), '#f59e0b');
+      }
+
+      // Label: ATLANTIC OCEAN
+      c.fillStyle = 'rgba(20, 48, 74, 0.55)';
+      c.font = 'italic 700 28px serif';
+      c.textAlign = 'center';
+      c.fillText('ATLANTIC OCEAN', 975, 340);
+
+      // Title plate on left
+      roundRect(c, 110, 120, 290, 88, 12);
+      fillStroke(c, 'rgba(248, 236, 204, 0.92)', INK, 3.5);
+      c.fillStyle = '#7f1d1d'; c.font = '900 22px sans-serif'; c.textAlign = 'center';
+      c.fillText(scene.mapMode === 'retreat' ? '1776 RETREAT' : scene.mapMode === 'crucial_days' ? 'TEN CRUCIAL DAYS' : '13 BRITISH COLONIES', 255, 155);
+      c.fillStyle = INK; c.font = '700 16px sans-serif';
+      c.fillText(scene.mapMode === 'crucial_days' ? 'DEC 25, 1776 – JAN 3, 1777' : 'NORTH AMERICA · EAST COAST', 255, 185);
+
+      // Compass Rose
+      c.save();
+      c.translate(1060, 465);
+      c.beginPath(); c.arc(0, 0, 38, 0, Math.PI * 2); fillStroke(c, 'rgba(248,236,204,0.9)', INK, 3);
+      c.fillStyle = '#991b1b';
+      c.beginPath(); c.moveTo(0, -30); c.lineTo(9, 0); c.lineTo(0, 30); c.lineTo(-9, 0); c.closePath(); c.fill();
+      c.fillStyle = INK; c.font = 'bold 16px serif'; c.fillText('N', 0, -44);
+      c.restore();
+
+      c.restore();
+    }
+
+    function drawMapArrow(c, x1, y1, x2, y2, prog, color) {
+      if (prog <= 0.02) return;
+      const ex = x1 + (x2 - x1) * prog;
+      const ey = y1 + (y2 - y1) * prog;
+      c.save();
+      c.strokeStyle = color; c.lineWidth = 8; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(ex, ey); c.stroke();
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      c.translate(ex, ey); c.rotate(ang);
+      c.fillStyle = color; c.strokeStyle = INK; c.lineWidth = 2.5;
+      c.beginPath(); c.moveTo(14, 0); c.lineTo(-10, -10); c.lineTo(-10, 10); c.closePath();
+      c.fill(); c.stroke();
+      c.restore();
+    }
+
+    function drawWinterCampScene(c, t) {
+      const sky = c.createLinearGradient(0, 0, 0, 440);
+      sky.addColorStop(0, '#0e1b33');
+      sky.addColorStop(1, '#2d476c');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 440);
+      for (let i = 0; i < 10; i++) drawPineTree(c, 50 + i * 132, 415, 130 + (i % 3) * 35, true);
+
+      // Snow ground
+      c.beginPath();
+      c.moveTo(0, 420); c.quadraticCurveTo(640, 390, W, 425); c.lineTo(W, H); c.lineTo(0, H); c.closePath();
+      fillStroke(c, '#d6e4f2', INK, 3.5);
+
+      // Canvas A-frame tents
+      [[190, 455], [1070, 460]].forEach(([tx, ty]) => {
+        c.beginPath(); c.moveTo(tx - 110, ty); c.lineTo(tx, ty - 140); c.lineTo(tx + 110, ty); c.closePath();
+        fillStroke(c, '#cfc2a6', INK, 4);
+        c.beginPath(); c.moveTo(tx - 26, ty); c.lineTo(tx, ty - 80); c.lineTo(tx + 26, ty); c.closePath();
+        fillStroke(c, '#3f352c', INK, 3);
+      });
+
+      // Crackling campfire glow
+      const flk = Math.sin(t * 14) * 10;
+      const glow = c.createRadialGradient(640, 505, 10, 640, 505, 260 + flk);
+      glow.addColorStop(0, 'rgba(255, 180, 60, 0.58)');
+      glow.addColorStop(1, 'rgba(255, 120, 30, 0)');
+      c.fillStyle = glow; c.beginPath(); c.arc(640, 505, 280, 0, Math.PI * 2); c.fill();
+      // Logs
+      c.strokeStyle = '#4a2c16'; c.lineWidth = 14; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(590, 530); c.lineTo(690, 520); c.moveTo(600, 518); c.lineTo(682, 532); c.stroke();
+      drawFlame(c, 640, 526, 70, 95 + flk);
+    }
+
+    function drawWarTentBack(c, t) {
+      const g = c.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#1e1915'); g.addColorStop(0.55, '#4c3e30'); g.addColorStop(1, '#261e17');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      // Tent fabric folds
+      c.strokeStyle = 'rgba(0,0,0,0.28)'; c.lineWidth = 4;
+      for (let i = 1; i < 8; i++) {
+        c.beginPath(); c.moveTo(640, -20); c.lineTo(i * 160, H); c.stroke();
+      }
+      // Lantern glow
+      const glow = c.createRadialGradient(640, 290, 15, 640, 290, 390);
+      glow.addColorStop(0, 'rgba(255, 204, 100, 0.42)');
+      glow.addColorStop(1, 'rgba(255, 140, 40, 0)');
+      c.fillStyle = glow; c.fillRect(0, 0, W, H);
+    }
+
+    function drawWarTentTableFront(c, t) {
+      // Wooden strategy table cleanly occluding lower torso!
+      c.beginPath();
+      c.moveTo(190, 468); c.lineTo(1090, 468); c.lineTo(1160, 540); c.lineTo(120, 540); c.closePath();
+      fillStroke(c, '#8c5d33', INK, 4.5);
+      // Map parchment
+      c.beginPath();
+      c.moveTo(310, 474); c.lineTo(955, 474); c.lineTo(990, 530); c.lineTo(275, 530); c.closePath();
+      fillStroke(c, '#efe1b9', INK, 3.2);
+      // Red pins
+      [[420, 502], [530, 514], [640, 492], [740, 510], [835, 495]].forEach(([px, py], i) => {
+        c.beginPath(); c.arc(px, py, 8 + Math.sin(t * 5 + i) * 1.5, 0, Math.PI * 2);
+        c.fillStyle = 'rgba(220,38,38,0.28)'; c.fill();
+        c.beginPath(); c.arc(px, py, 6, 0, Math.PI * 2); fillStroke(c, '#dc2626', INK, 2);
+      });
+      // Candle
+      roundRect(c, 995, 412, 20, 74, 4); fillStroke(c, '#f8f2e0', INK, 3);
+      drawFlame(c, 1005, 412, 18, 32 + Math.sin(t * 16) * 4);
+      // Front skirt
+      c.beginPath(); c.rect(120, 540, 1040, 200); fillStroke(c, '#6b4222', INK, 4.5);
+    }
+
+    function drawTaxProtestScene(c) {
+      const sky = c.createLinearGradient(0, 0, 0, 450);
+      sky.addColorStop(0, '#5a8ab8'); sky.addColorStop(1, '#d8e6f0');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 450);
+      drawCloud(c, 240, 120, 1.3, 'rgba(255,255,255,0.75)');
+      drawCloud(c, 930, 105, 1.5, 'rgba(255,255,255,0.75)');
+      drawColonialHouse(c, 60, 250, 250, 230, '#a84a36', '#3d312e');
+      drawColonialHouse(c, 330, 225, 290, 255, '#c48f5a', '#3a302d');
+      drawColonialHouse(c, 650, 260, 260, 220, '#8d5342', '#3d312e');
+      drawColonialHouse(c, 940, 235, 270, 245, '#b6694a', '#3a302d');
+      // Cobblestone street
+      c.beginPath(); c.rect(0, 475, W, 245); fillStroke(c, '#9a8c7a', INK, 4);
+      // Wooden tea crates
+      roundRect(c, 100, 485, 85, 70, 4); fillStroke(c, '#8c6239', INK, 3.5);
+      roundRect(c, 1090, 490, 90, 68, 4); fillStroke(c, '#8c6239', INK, 3.5);
+    }
+
+    function drawCongressScene(c) {
+      const g = c.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#ded2ba'); g.addColorStop(0.65, '#cbb996'); g.addColorStop(1, '#7a5938');
+      c.fillStyle = g; c.fillRect(0, 0, W, H);
+      // Arched windows
+      [210, 640, 1070].forEach((wx) => {
+        c.beginPath(); c.moveTo(wx - 68, 390); c.lineTo(wx - 68, 170); c.arc(wx, 170, 68, Math.PI, 0, false); c.lineTo(wx + 68, 390); c.closePath();
+        fillStroke(c, '#e8f4fd', '#9e8b6c', 6);
+        c.strokeStyle = '#9e8b6c'; c.lineWidth = 4;
+        c.beginPath(); c.moveTo(wx, 102); c.lineTo(wx, 390); c.moveTo(wx - 68, 260); c.lineTo(wx + 68, 260); c.stroke();
+      });
+      // Wood floor
+      c.beginPath(); c.rect(0, 495, W, 225); fillStroke(c, '#7d5634', INK, 4);
+      // Speaker podium / carpet
+      c.beginPath(); c.rect(480, 495, 320, 225); fillStroke(c, '#991b1b', INK, 3.5);
+      roundRect(c, 390, 425, 160, 82, 8); fillStroke(c, '#5c3c24', INK, 3.8);
+    }
+
+    function drawVirginiaScene(c) {
+      const sky = c.createLinearGradient(0, 0, 0, 430);
+      sky.addColorStop(0, '#4f8dc4'); sky.addColorStop(1, '#f4d9a6');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 430);
+      c.beginPath(); c.arc(1030, 150, 58, 0, Math.PI * 2); c.fillStyle = '#fde68a'; c.fill();
+      // Rolling Virginia hills
+      c.beginPath(); c.moveTo(0, 430); c.quadraticCurveTo(320, 340, 640, 405); c.quadraticCurveTo(960, 330, W, 415); c.lineTo(W, H); c.lineTo(0, H); c.closePath();
+      fillStroke(c, '#5f8f4d', INK, 3.5);
+      // Mount Vernon colonial mansion silhouette
+      roundRect(c, 740, 295, 320, 120, 4); fillStroke(c, '#f3ede0', INK, 3.5);
+      c.beginPath(); c.moveTo(725, 295); c.lineTo(900, 228); c.lineTo(1075, 295); c.closePath(); fillStroke(c, '#a84a36', INK, 3.5);
+      for (let i = 0; i < 6; i++) {
+        c.beginPath(); c.rect(765 + i * 50, 295, 14, 120); fillStroke(c, '#e8dfd0', INK, 2.5);
+      }
+      // Foreground grass
+      c.beginPath(); c.rect(0, 505, W, 215); fillStroke(c, '#4c7c3e', INK, 3.5);
+    }
+
+    function drawTrentonBattleScene(c, victory, t) {
+      const sky = c.createLinearGradient(0, 0, 0, 420);
+      if (victory) {
+        sky.addColorStop(0, '#3a6fa1'); sky.addColorStop(1, '#dcebf7');
+      } else {
+        sky.addColorStop(0, '#3c2529'); sky.addColorStop(0.5, '#9d4330'); sky.addColorStop(1, '#e8a258');
+      }
+      c.fillStyle = sky; c.fillRect(0, 0, W, 420);
+      drawColonialHouse(c, 40, 240, 240, 230, '#8d5342', '#3d312e', true);
+      drawColonialHouse(c, 1000, 235, 240, 235, '#a8694a', '#3a302d', true);
+      drawColonialHouse(c, 490, 260, 280, 210, '#c4a882', '#3a302d', true);
+
+      // Snow town street
+      c.beginPath(); c.rect(0, 465, W, 255); fillStroke(c, '#dce8f2', INK, 4);
+
+      if (!victory) {
+        // Billowing cannon smoke puffs
+        for (let i = 0; i < 5; i++) {
+          const sx = 290 + i * 170 + Math.sin(t * 2 + i) * 20;
+          const sy = 365 + (i % 2) * 35;
+          c.fillStyle = 'rgba(235,235,235,0.42)';
+          c.beginPath(); c.arc(sx, sy, 48 + (i % 3) * 18, 0, Math.PI * 2); c.fill();
+        }
+      } else {
+        drawColonialFlag(c, 640, 465, t, 1.25);
+      }
+    }
+
+    function drawPrincetonNightScene(c, t) {
+      const sky = c.createLinearGradient(0, 0, 0, 440);
+      sky.addColorStop(0, '#091122'); sky.addColorStop(1, '#22385c');
+      c.fillStyle = sky; c.fillRect(0, 0, W, 440);
+      c.beginPath(); c.arc(210, 125, 36, 0, Math.PI * 2); c.fillStyle = '#fef3c7'; c.fill();
+      c.beginPath(); c.arc(224, 114, 31, 0, Math.PI * 2); c.fillStyle = '#0f1d38'; c.fill();
+      for (let i = 0; i < 11; i++) drawPineTree(c, 55 + i * 120, 420, 120 + (i % 2) * 30, true);
+      c.beginPath(); c.rect(0, 420, W, 300); fillStroke(c, '#cbdced', INK, 3.5);
+      // Glowing decoy campfires far left
+      drawFlame(c, 190, 470, 36, 52 + Math.sin(t * 14) * 6);
+      drawFlame(c, 280, 482, 28, 42 + Math.cos(t * 12) * 5);
+      // Dashed route arrow to Princeton
+      c.strokeStyle = '#facc15'; c.lineWidth = 6; c.setLineDash([16, 10]);
+      c.beginPath(); c.moveTo(320, 505); c.quadraticCurveTo(640, 440, 1080, 475); c.stroke();
+      c.setLineDash([]);
+    }
+
+    function drawPaintingGalleryScene(c, t) {
+      const wall = c.createLinearGradient(0, 0, 0, H);
+      wall.addColorStop(0, '#12332a'); wall.addColorStop(1, '#0b1e19');
+      c.fillStyle = wall; c.fillRect(0, 0, W, H);
+      // Museum spotlights
+      [420, 860].forEach((sx) => {
+        const sp = c.createRadialGradient(sx, 20, 10, 640, 310, 420);
+        sp.addColorStop(0, 'rgba(255, 240, 185, 0.28)');
+        sp.addColorStop(1, 'rgba(255, 240, 185, 0)');
+        c.fillStyle = sp; c.fillRect(0, 0, W, 560);
+      });
+      // Floor
+      c.beginPath(); c.rect(0, 500, W, 220); fillStroke(c, '#5c3c24', INK, 4);
+
+      // Ornate gold museum frame
+      roundRect(c, 305, 86, 670, 378, 12); fillStroke(c, '#d4af37', INK, 5);
+      roundRect(c, 326, 107, 628, 336, 4); fillStroke(c, '#8f6b14', INK, 3);
+      // Inside frame: stylized tribute of Leutze's 1851 painting!
+      c.save();
+      c.beginPath(); c.rect(334, 115, 612, 320); c.clip();
+      const ps = c.createLinearGradient(334, 115, 334, 435);
+      ps.addColorStop(0, '#2a3d59'); ps.addColorStop(0.55, '#c7975c'); ps.addColorStop(1, '#263a52');
+      c.fillStyle = ps; c.fillRect(334, 115, 612, 320);
+      c.beginPath(); c.arc(510, 250, 75, 0, Math.PI * 2); c.fillStyle = 'rgba(255,244,200,0.45)'; c.fill();
+      // Boat silhouette + Washington + flag inside painting
+      c.beginPath(); c.moveTo(410, 345); c.lineTo(840, 345); c.lineTo(875, 300); c.lineTo(790, 390); c.lineTo(445, 390); c.closePath();
+      fillStroke(c, '#4f2f1a', INK, 3);
+      drawColonialFlag(c, 600, 340, t * 0.4, 0.85);
+      drawCharacter(c, 'washington', 'determined', 'hero_bow', 715, 290, 0.62, t * 0.3, 0);
+      drawCharacter(c, 'continental', 'determined', 'rowing', 500, 320, 0.52, t * 0.3, 0);
+      drawCharacter(c, 'continental', 'determined', 'rowing', 580, 322, 0.52, t * 0.3, 0);
+      c.restore();
+
+      // Label plaque
+      roundRect(c, 535, 470, 210, 28, 4); fillStroke(c, '#e8b525', INK, 2.5);
+      c.fillStyle = INK; c.font = '800 12px sans-serif'; c.textAlign = 'center';
+      c.fillText('E. LEUTZE · 1851', 640, 488);
+    }
+
+    function drawAnniversary250Scene(c, t) {
+      const sky = c.createLinearGradient(0, 0, 0, H);
+      sky.addColorStop(0, '#0a1633'); sky.addColorStop(0.55, '#1d3557'); sky.addColorStop(1, '#36233c');
+      c.fillStyle = sky; c.fillRect(0, 0, W, H);
+
+      // Subtle animated fireworks bursts!
+      [[240, 175, '#facc15', 0], [1040, 165, '#f87171', 1.3], [460, 125, '#93c5fd', 2.4], [860, 130, '#fde047', 3.6]].forEach(([fx, fy, col, ph]) => {
+        const p = (t * 0.55 + ph) % 1.4;
+        if (p < 1.0) {
+          c.save();
+          c.globalAlpha = Math.max(0, 1 - p);
+          for (let k = 0; k < 14; k++) {
+            const a = (k * Math.PI * 2) / 14;
+            const d = p * 95;
+            c.fillStyle = col;
+            c.beginPath(); c.arc(fx + Math.cos(a) * d, fy + Math.sin(a) * d, 4, 0, Math.PI * 2); c.fill();
+          }
+          c.restore();
+        }
+      });
+
+      // White Capitol dome silhouette
+      c.fillStyle = '#e8edf2'; c.strokeStyle = INK; c.lineWidth = 3.5;
+      c.beginPath(); c.rect(360, 430, 560, 150); c.fill(); c.stroke();
+      c.beginPath(); c.arc(640, 430, 115, Math.PI, 0, false); c.fill(); c.stroke();
+      c.beginPath(); c.rect(632, 275, 16, 45); c.fill(); c.stroke();
+
+      // Ground plaza
+      c.beginPath(); c.rect(0, 520, W, 200); fillStroke(c, '#202c44', INK, 4);
+
+      // Big gleaming 250 YEARS emblem
+      c.save();
+      c.fillStyle = '#FFD60A';
+      c.strokeStyle = INK; c.lineWidth = 10; c.lineJoin = 'round';
+      c.font = '900 84px "Arial Black", Impact, sans-serif';
+      c.textAlign = 'center';
+      c.strokeText('1776 – 2026', 640, 195);
+      c.fillText('1776 – 2026', 640, 195);
+      c.font = '900 32px sans-serif'; c.fillStyle = '#FFFFFF'; c.lineWidth = 6;
+      c.strokeText('250 YEARS OF AMERICAN INDEPENDENCE', 640, 245);
+      c.fillText('250 YEARS OF AMERICAN INDEPENDENCE', 640, 245);
+      c.restore();
+    }
+
+    function drawAtmosphereFx(c, fx, t) {
+      if (!fx || fx === 'none') return;
+      c.save();
+      if (fx === 'snow') {
+        particles.forEach((p) => {
+          const x = ((p.x - t * p.drift + Math.sin(t + p.phase) * 0.02) % 1 + 1) % 1 * W;
+          const y = ((p.y + t * p.speed * 1.4) % 1) * H;
+          c.fillStyle = 'rgba(240, 248, 255, 0.85)';
+          c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'dust' || fx === 'candle') {
+        particles.slice(0, 42).forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.4 + p.phase) * 0.03) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 0.4) % 1 + 1) % 1 * H;
+          c.fillStyle = fx === 'candle' ? 'rgba(255, 214, 120, 0.42)' : 'rgba(255, 242, 200, 0.34)';
+          c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'embers') {
+        particles.slice(0, 48).forEach((p, idx) => {
+          const x = ((p.x + Math.sin(t * 1.4 + p.phase) * 0.04) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 1.8) % 1 + 1) % 1 * H;
+          c.fillStyle = idx % 2 === 0 ? 'rgba(251, 146, 60, 0.88)' : 'rgba(253, 224, 71, 0.88)';
+          c.beginPath(); c.arc(x, y, p.r * 1.25, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'sunrays') {
+        c.fillStyle = 'rgba(255, 244, 190, 0.09)';
+        for (let i = 0; i < 4; i++) {
+          const rx = 120 + i * 280 + Math.sin(t * 0.3 + i) * 20;
+          c.beginPath(); c.moveTo(rx, 0); c.lineTo(rx + 120, 0); c.lineTo(rx + 250, H); c.lineTo(rx + 60, H); c.closePath(); c.fill();
+        }
+      }
+      c.restore();
+    }
+
+    function drawChapterCard(c, scene, localT) {
+      if (!scene.chapter || localT > 3.6) return;
+      const alpha = localT < 0.4 ? localT / 0.4 : (localT > 2.9 ? Math.max(0, (3.6 - localT) / 0.7) : 1);
+      c.save();
+      c.globalAlpha = alpha;
+      roundRect(c, 36, 30, 430, 74, 12);
+      c.fillStyle = 'rgba(12, 18, 32, 0.82)';
+      c.fill();
+      c.strokeStyle = '#FFD60A';
+      c.lineWidth = 2.5;
+      c.stroke();
+      c.fillStyle = '#FFD60A';
+      c.font = '900 14px sans-serif';
+      c.textAlign = 'left';
+      c.fillText(scene.chapter, 54, 56);
+      c.fillStyle = '#FFFFFF';
+      c.font = '800 22px sans-serif';
+      c.fillText(scene.chapterSub || '', 54, 86);
+      c.restore();
+    }
+
+    function drawBannerBadge(c, banner) {
+      if (!banner) return;
+      c.save();
+      roundRect(c, W - 210, 30, 174, 40, 20);
+      c.fillStyle = 'rgba(12, 18, 32, 0.78)';
+      c.fill();
+      c.strokeStyle = '#FFD60A'; c.lineWidth = 2.5; c.stroke();
+      c.fillStyle = '#FFD60A'; c.font = '900 16px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(banner.toUpperCase(), W - 123, 51);
+      c.restore();
+    }
+
+    function drawWatermark(c) {
+      c.save();
+      const x = W - 138, y = H - 152;
+      if (logoReady && logoImg) {
+        c.globalAlpha = 0.88;
+        c.drawImage(logoImg, x - 30, y - 30, 60, 60);
+      } else {
+        c.beginPath(); c.arc(x, y, 28, 0, Math.PI * 2); fillStroke(c, '#0f172a', '#facc15', 3);
+      }
+      c.globalAlpha = 0.85;
+      roundRect(c, x + 36, y - 14, 78, 28, 8);
+      c.fillStyle = 'rgba(0,0,0,0.55)'; c.fill();
+      c.fillStyle = '#FFD60A'; c.font = '800 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('LifeTales3D', x + 75, y);
+      c.restore();
+    }
+
+    // Millisecond-exact WordBoundary synced captions (falls back to linear if missing)
+    function drawSyncedCaptions(c, scene, localT, dur) {
+      const text = (scene.caption || '').trim();
+      if (!text) return;
+      const wb = Array.isArray(scene.wordTimings) && scene.wordTimings.length ? scene.wordTimings : null;
+      const words = text.split(/\s+/);
+      let activeIdx = 0;
+
+      if (wb) {
+        // Map spoken WordBoundary offset (+0.15s voice pad)
+        const vt = localT - 0.15;
+        let found = 0;
+        for (let i = 0; i < wb.length; i++) {
+          if (vt >= wb[i][0]) found = i;
+        }
+        activeIdx = Math.min(words.length - 1, Math.round((found / Math.max(1, wb.length - 1)) * (words.length - 1)));
+      } else {
+        activeIdx = Math.min(words.length - 1, Math.floor((localT / Math.max(0.1, dur)) * words.length));
+      }
+
+      const chunkSize = 6;
+      const chunkStart = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(chunkStart, chunkStart + chunkSize);
+
+      c.save();
+      c.font = '900 38px "Arial Black", Impact, "Segoe UI", sans-serif';
+      c.textBaseline = 'middle';
+      const gap = 14;
+      const widths = chunk.map((w) => c.measureText(w.toUpperCase()).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+
+      const cy = H - 72;
+      // Scale slightly if single chunk is wide
+      let s = 1;
+      if (totalW > 1100) s = 1100 / totalW;
+
+      const boxW = Math.min(1180, totalW * s + 48);
+      roundRect(c, W / 2 - boxW / 2, cy - 34, boxW, 68, 16);
+      c.fillStyle = 'rgba(0, 0, 0, 0.62)';
+      c.fill();
+
+      c.translate(W / 2, cy);
+      c.scale(s, s);
+      let cx = -totalW / 2;
+      chunk.forEach((word, i) => {
+        const up = word.toUpperCase();
+        const isAct = (chunkStart + i) === activeIdx;
+        c.save();
+        c.translate(cx + widths[i] / 2, 0);
+        if (isAct) c.scale(1.08, 1.08);
+        c.textAlign = 'center';
+        c.lineJoin = 'round';
+        c.lineWidth = 9;
+        c.strokeStyle = '#080808';
+        c.strokeText(up, 0, 0);
+        c.fillStyle = isAct ? '#FFD60A' : '#FFFFFF';
+        c.fillText(up, 0, 0);
+        c.restore();
+        cx += widths[i] + gap;
+      });
+      c.restore();
+    }
+
+    function getSceneAt(t) {
+      let acc = 0;
+      for (let i = 0; i < project.scenes.length; i++) {
+        const d = Math.max(2, Number(project.scenes[i].duration) || 5);
+        if (t < acc + d || i === project.scenes.length - 1) {
+          const localT = Math.max(0, Math.min(d, t - acc));
+          return { index: i, scene: project.scenes[i], localT, dur: d, progress: localT / d };
+        }
+        acc += d;
+      }
+      return { index: 0, scene: project.scenes[0], localT: 0, dur: 5, progress: 0 };
+    }
+
+    function renderFrame(t) {
+      const info = getSceneAt(t);
+      const { scene, localT, dur, progress } = info;
+      const bg = scene.bg || 'crossing';
+
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      // Camera motion
+      let camS = 1, camX = 0, camY = 0;
+      if (scene.camera === 'zoomIn') camS = 1 + progress * 0.065;
+      else if (scene.camera === 'zoomOut') camS = 1.07 - progress * 0.07;
+      else if (scene.camera === 'panRight') { camS = 1.06; camX = -22 + progress * 44; }
+      else if (scene.camera === 'panLeft') { camS = 1.06; camX = 22 - progress * 44; }
+      else if (scene.camera === 'shake') {
+        camS = 1.045;
+        const dec = Math.max(0.25, 1 - progress * 0.65);
+        camX = Math.sin(t * 44) * 7 * dec;
+        camY = Math.cos(t * 36) * 5 * dec;
+      }
+
+      ctx.save();
+      ctx.translate(W / 2 + camX, H / 2 + camY);
+      ctx.scale(camS, camS);
+      ctx.translate(-W / 2, -H / 2);
+
+      // 1. Background + scene-specific characters
+      if (bg === 'crossing') {
+        drawCrossingScene(ctx, false, scene, t, localT);
+      } else if (bg === 'crossing_dawn') {
+        drawCrossingScene(ctx, true, scene, t, localT);
+      } else if (bg === 'colonies_map') {
+        drawColoniesMapScene(ctx, scene, t, localT);
+      } else if (bg === 'winter_camp') {
+        drawWinterCampScene(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 430, 465, 1.15, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 850, 468, 1.12, t, localT);
+      } else if (bg === 'war_tent') {
+        drawWarTentBack(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, scene.char2 && scene.char2 !== 'none' ? 500 : 640, 420, 1.2, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 780, 425, 1.14, t, localT);
+        drawWarTentTableFront(ctx, t);
+      } else if (bg === 'tax_protest') {
+        drawTaxProtestScene(ctx);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 430, 455, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 850, 455, 1.18, t, localT);
+      } else if (bg === 'congress') {
+        drawCongressScene(ctx);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 470, 455, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 825, 458, 1.15, t, localT);
+      } else if (bg === 'virginia_estate') {
+        drawVirginiaScene(ctx);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 430, 455, 1.26, t, localT);
+      } else if (bg === 'trenton_battle') {
+        drawTrentonBattleScene(ctx, false, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 410, 455, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 870, 455, 1.18, t, localT);
+      } else if (bg === 'trenton_victory') {
+        drawTrentonBattleScene(ctx, true, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 410, 455, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 870, 455, 1.18, t, localT);
+      } else if (bg === 'princeton_night') {
+        drawPrincetonNightScene(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 540, 455, 1.18, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 830, 458, 1.14, t, localT);
+      } else if (bg === 'painting_gallery') {
+        drawPaintingGalleryScene(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 190, 470, 1.12, t, localT);
+        drawCharacter(ctx, scene.char2, scene.char2Emotion, scene.char2Pose, 1085, 470, 1.1, t, localT);
+      } else if (bg === 'anniversary_250') {
+        drawAnniversary250Scene(ctx, t);
+        drawCharacter(ctx, scene.char1, scene.char1Emotion, scene.char1Pose, 640, 495, 1.15, t, localT);
+      }
+
+      drawAtmosphereFx(ctx, scene.fx, t);
+      ctx.restore(); // end camera transform
+
+      // Soft cinematic vignette
+      const vig = ctx.createRadialGradient(W / 2, H / 2, 340, W / 2, H / 2, 780);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.40)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+
+      // Gentle fade-in cut
+      if (localT < 0.25) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - localT / 0.25) * 0.42})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // Overlays
+      drawChapterCard(ctx, scene, localT);
+      drawBannerBadge(ctx, scene.banner);
+      drawWatermark(ctx);
+      drawSyncedCaptions(ctx, scene, localT, dur);
+
+      ctx.restore();
+    }
+
+    function renderThumbnailDataUrl() {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      drawCrossingScene(ctx, false, { char1Emotion: 'determined', char1Pose: 'hero_bow', char2Emotion: 'determined' }, 4.2, 2.0);
+      drawAtmosphereFx(ctx, 'snow', 4.2);
+
+      // Dramatic dark gradient bar on left/top for bold YouTube thumbnail text
+      const gr = ctx.createLinearGradient(0, 0, 0, H);
+      gr.addColorStop(0, 'rgba(6, 12, 28, 0.72)');
+      gr.addColorStop(0.38, 'rgba(6, 12, 28, 0.08)');
+      gr.addColorStop(1, 'rgba(6, 12, 28, 0.75)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+
+      ctx.textAlign = 'center';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 14;
+      ctx.strokeStyle = '#080808';
+      ctx.font = '900 72px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('THE NIGHT THAT', W / 2, 96);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('THE NIGHT THAT', W / 2, 96);
+
+      ctx.font = '900 84px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('CHANGED AMERICA!', W / 2, 184);
+      ctx.fillStyle = '#FFD60A';
+      ctx.fillText('CHANGED AMERICA!', W / 2, 184);
+
+      // Badge 250 YEARS
+      roundRect(ctx, 40, H - 102, 250, 56, 12);
+      fillStroke(ctx, '#b91c1c', '#FFD60A', 4);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '900 28px sans-serif';
+      ctx.fillText('1776 – 2026', 165, H - 64);
+
+      // Channel badge bottom right
+      drawWatermark(ctx);
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    window.__DOC_STUDIO__ = {
+      setProject: (p) => { project = p; },
+      setLogoDataUrl: (url) => new Promise((resolve) => {
+        logoImg = new Image();
+        logoImg.onload = () => { logoReady = true; resolve(true); };
+        logoImg.onerror = () => resolve(false);
+        logoImg.src = url;
+      }),
+      setSize: (w, h) => { canvas.width = w; canvas.height = h; },
+      getTotalDuration: () => project.scenes.reduce((a, s) => a + Math.max(2, Number(s.duration) || 5), 0),
+      renderFrameToDataUrl: (t, q = 0.88) => {
+        renderFrame(t);
+        return canvas.toDataURL('image/jpeg', q);
+      },
+      renderThumbnailDataUrl: () => renderThumbnailDataUrl()
+    };
+  })();
+  </script>
+</body>
+</html>
