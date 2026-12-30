@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>The Great Pyramids of Egypt — 9:16 2D Short Renderer</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #0c0a08; overflow: hidden; }
+    canvas { display: block; height: 100vh; width: auto; margin: 0 auto; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    const W = 540;
+    const H = 960;
+    const INK = '#16110e';
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    let project = { title: 'The Great Pyramids of Egypt', channel: 'LifeTales3D', scenes: [] };
+    let logoImg = null;
+    let logoReady = false;
+
+    const particles = Array.from({ length: 75 }, (_, i) => ({
+      x: ((i * 73.13) % 100) / 100,
+      y: ((i * 41.77) % 100) / 100,
+      r: 1.4 + (i % 5) * 0.8,
+      speed: 0.04 + (i % 7) * 0.014,
+      phase: i * 1.21
+    }));
+
+    function fillStroke(c, fill, stroke = INK, lw = 3.2) {
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke && lw > 0) {
+        c.strokeStyle = stroke;
+        c.lineWidth = lw;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.stroke();
+      }
+    }
+
+    function roundRect(c, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      c.beginPath();
+      c.moveTo(x + rr, y);
+      c.lineTo(x + w - rr, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + rr);
+      c.lineTo(x + w, y + h - rr);
+      c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      c.lineTo(x + rr, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - rr);
+      c.lineTo(x, y + rr);
+      c.quadraticCurveTo(x, y, x + rr, y);
+      c.closePath();
+    }
+
+    function drawStars(c, count, maxY, t) {
+      for (let i = 0; i < count; i++) {
+        const sx = (i * 97.3) % W;
+        const sy = (i * 53.7) % maxY;
+        const tw = 0.4 + 0.6 * Math.sin(t * 2.5 + i * 1.7);
+        c.fillStyle = `rgba(255, 248, 214, ${tw})`;
+        c.beginPath(); c.arc(sx, sy, i % 3 === 0 ? 2.1 : 1.2, 0, Math.PI * 2); c.fill();
+      }
+    }
+
+    function drawSparkle(c, x, y, r, col = '#fef08a') {
+      c.save(); c.translate(x, y); c.fillStyle = col;
+      c.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? r : r * 0.25;
+        if (i === 0) c.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else c.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      c.closePath(); c.fill(); c.restore();
+    }
+
+    function drawPyramid(c, cx, baseY, halfW, height, lightCol = '#e9c47a', darkCol = '#b88b43', goldCap = false) {
+      // Sunlit left face
+      c.beginPath();
+      c.moveTo(cx, baseY - height);
+      c.lineTo(cx - halfW, baseY);
+      c.lineTo(cx + halfW * 0.14, baseY);
+      c.closePath();
+      fillStroke(c, lightCol, INK, 3.6);
+
+      // Shaded right face
+      c.beginPath();
+      c.moveTo(cx, baseY - height);
+      c.lineTo(cx + halfW * 0.14, baseY);
+      c.lineTo(cx + halfW, baseY);
+      c.closePath();
+      fillStroke(c, darkCol, INK, 3.6);
+
+      // Subtle limestone block courses
+      c.strokeStyle = 'rgba(84, 54, 18, 0.22)';
+      c.lineWidth = 1.6;
+      const rows = 7;
+      for (let r = 1; r < rows; r++) {
+        const frac = r / rows;
+        const ry = baseY - height + height * frac;
+        const lx = cx - halfW * frac;
+        const mx = cx + halfW * 0.14 * frac;
+        const rx = cx + halfW * frac;
+        c.beginPath(); c.moveTo(lx, ry); c.lineTo(mx, ry); c.lineTo(rx, ry); c.stroke();
+      }
+
+      if (goldCap) {
+        const cf = 0.16;
+        c.beginPath();
+        c.moveTo(cx, baseY - height);
+        c.lineTo(cx - halfW * cf, baseY - height + height * cf);
+        c.lineTo(cx + halfW * cf, baseY - height + height * cf);
+        c.closePath();
+        fillStroke(c, '#facc15', INK, 2.8);
+      }
+    }
+
+    function drawPalmTree(c, x, baseY, h, t) {
+      const sway = Math.sin(t * 1.4 + x) * 4;
+      c.strokeStyle = INK; c.lineWidth = 13; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(x, baseY); c.quadraticCurveTo(x + 12, baseY - h * 0.5, x + sway, baseY - h); c.stroke();
+      c.strokeStyle = '#7c4e2a'; c.lineWidth = 8;
+      c.beginPath(); c.moveTo(x, baseY); c.quadraticCurveTo(x + 12, baseY - h * 0.5, x + sway, baseY - h); c.stroke();
+      // Fronds
+      const tx = x + sway, ty = baseY - h;
+      [-2.4, -1.6, -0.7, 0.2, 1.0].forEach((a) => {
+        c.beginPath();
+        c.moveTo(tx, ty);
+        c.quadraticCurveTo(tx + Math.cos(a) * 32, ty + Math.sin(a) * 26 - 14, tx + Math.cos(a) * 52, ty + Math.sin(a) * 20 + 18);
+        c.strokeStyle = '#2d6a4f'; c.lineWidth = 8; c.stroke();
+      });
+    }
+
+    function drawFlame(c, cx, baseY, w, h) {
+      c.beginPath();
+      c.moveTo(cx - w / 2, baseY);
+      c.quadraticCurveTo(cx - w * 0.55, baseY - h * 0.55, cx, baseY - h);
+      c.quadraticCurveTo(cx + w * 0.55, baseY - h * 0.55, cx + w / 2, baseY);
+      c.closePath();
+      c.fillStyle = '#f97316'; c.fill();
+      c.beginPath();
+      c.moveTo(cx - w * 0.26, baseY);
+      c.quadraticCurveTo(cx - w * 0.26, baseY - h * 0.45, cx, baseY - h * 0.68);
+      c.quadraticCurveTo(cx + w * 0.26, baseY - h * 0.45, cx + w * 0.26, baseY);
+      c.closePath();
+      c.fillStyle = '#fde047'; c.fill();
+    }
+
+    function drawEgyptianChar(c, type, emotion, pose, x, y, scale, globalT) {
+      c.save();
+      let oy = Math.sin(globalT * 2.9 + x * 0.02) * 3;
+      let ox = 0;
+      if (pose === 'pull') { ox = Math.sin(globalT * 5) * 4; oy = Math.abs(Math.sin(globalT * 5)) * -4; }
+      else if (pose === 'wave') { oy += Math.sin(globalT * 6) * 2; }
+      c.translate(x + ox, y + oy);
+      c.scale(scale, scale);
+
+      const pals = {
+        pharaoh: { robe: '#f8fafc', trim: '#facc15', belt: '#2563eb', skin: '#cf9366', hair: '#1d4ed8' },
+        worker: { robe: '#e7dac0', trim: '#92400e', belt: '#78350f', skin: '#c48659', hair: '#1c1917' },
+        archaeologist: { robe: '#b89f6d', trim: '#7c5c32', belt: '#4a3520', skin: '#f2c6a0', hair: '#4a3220' },
+        tourist: { robe: '#0284c7', trim: '#fef08a', belt: '#1e293b', skin: '#e5b288', hair: '#292524' }
+      };
+      const pal = pals[type] || pals.worker;
+
+      // Ground shadow
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      c.beginPath(); c.ellipse(0, 108, 38, 9, 0, 0, Math.PI * 2); c.fill();
+
+      // Legs
+      roundRect(c, -18, 52, 14, 44, 5); fillStroke(c, type === 'archaeologist' || type === 'tourist' ? '#475569' : pal.skin, INK, 3);
+      roundRect(c, 4, 52, 14, 44, 5); fillStroke(c, type === 'archaeologist' || type === 'tourist' ? '#475569' : pal.skin, INK, 3);
+      roundRect(c, -21, 88, 20, 14, 4); fillStroke(c, '#5c3c24', INK, 3);
+      roundRect(c, 1, 88, 20, 14, 4); fillStroke(c, '#5c3c24', INK, 3);
+
+      // Torso (rounded shoulders before arms)
+      c.beginPath();
+      c.moveTo(-30, -38); c.quadraticCurveTo(-42, -38, -42, -20);
+      c.lineTo(-42, 60); c.lineTo(42, 60);
+      c.lineTo(42, -20); c.quadraticCurveTo(42, -38, 30, -38); c.closePath();
+      fillStroke(c, type === 'worker' ? pal.skin : pal.robe, INK, 3.4);
+
+      if (type === 'worker') {
+        // White linen kilt (shendyt)
+        roundRect(c, -42, 22, 84, 40, 4); fillStroke(c, pal.robe, INK, 3.2);
+        roundRect(c, -42, 18, 84, 10, 3); fillStroke(c, pal.belt, INK, 2.6);
+      } else if (type === 'pharaoh') {
+        // Ornate Egyptian broad collar (usekh)
+        c.beginPath(); c.arc(0, -38, 36, 0.1, Math.PI - 0.1);
+        fillStroke(c, '#facc15', INK, 3);
+        c.beginPath(); c.arc(0, -38, 26, 0.1, Math.PI - 0.1);
+        fillStroke(c, '#2563eb', INK, 2.2);
+        // Blue/gold royal belt + apron
+        roundRect(c, -42, 18, 84, 12, 3); fillStroke(c, '#facc15', INK, 2.6);
+        roundRect(c, -12, 22, 24, 40, 3); fillStroke(c, '#2563eb', INK, 2.4);
+      } else if (type === 'archaeologist') {
+        // Field vest buttons & pocket
+        c.fillStyle = '#5c3c24'; c.strokeStyle = INK; c.lineWidth = 2.4;
+        c.fillRect(-42, 18, 84, 10); c.strokeRect(-42, 18, 84, 10);
+        roundRect(c, 10, -14, 20, 18, 3); fillStroke(c, '#9a804f', INK, 2);
+      } else if (type === 'tourist') {
+        // Camera strap + mini camera
+        c.strokeStyle = '#111827'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(-22, -36); c.lineTo(0, 12); c.lineTo(22, -36); c.stroke();
+        roundRect(c, -14, 4, 28, 18, 4); fillStroke(c, '#1e293b', INK, 2.4);
+        c.beginPath(); c.arc(0, 13, 5, 0, Math.PI * 2); fillStroke(c, '#38bdf8', INK, 1.8);
+      }
+
+      // Arms
+      let lAng = 0.24, rAng = -0.24;
+      if (pose === 'wave') { rAng = -2.2 + Math.sin(globalT * 8) * 0.35; }
+      else if (pose === 'hold_staff') { rAng = -0.4; }
+      else if (pose === 'inspect') { rAng = -1.25 + Math.sin(globalT * 3) * 0.1; }
+      else if (pose === 'pull') { lAng = -0.8; rAng = -1.1; }
+
+      const armCol = type === 'worker' || type === 'pharaoh' ? pal.skin : pal.robe;
+      c.save(); c.translate(-36, -24); c.rotate(lAng);
+      roundRect(c, -9, -3, 18, 48, 8); fillStroke(c, armCol, INK, 3);
+      c.beginPath(); c.arc(0, 46, 9, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 2.8);
+      c.restore();
+
+      c.save(); c.translate(36, -24); c.rotate(rAng);
+      roundRect(c, -9, -3, 18, 48, 8); fillStroke(c, armCol, INK, 3);
+      c.beginPath(); c.arc(0, 46, 9, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 2.8);
+      if (type === 'pharaoh' && pose === 'hold_staff') {
+        // Golden royal crook!
+        c.strokeStyle = '#facc15'; c.lineWidth = 7; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(0, 50); c.lineTo(0, -40); c.arc(10, -40, 10, Math.PI, 0, false); c.stroke();
+      } else if (type === 'archaeologist' && pose === 'inspect') {
+        // Magnifying glass / glowing flashlight!
+        c.beginPath(); c.arc(0, 58, 13, 0, Math.PI * 2); fillStroke(c, 'rgba(186,230,253,0.55)', '#78350f', 3.4);
+      }
+      c.restore();
+
+      // Head & Nemes headdress BEHIND head for Pharaoh
+      if (type === 'pharaoh') {
+        c.beginPath();
+        c.moveTo(-54, -46); c.lineTo(-46, -118); c.lineTo(0, -138); c.lineTo(46, -118); c.lineTo(54, -46);
+        c.closePath();
+        fillStroke(c, '#facc15', INK, 3.6);
+        // Blue royal stripes
+        c.strokeStyle = '#1d4ed8'; c.lineWidth = 6;
+        c.beginPath(); c.moveTo(-44, -108); c.lineTo(-50, -56); c.moveTo(44, -108); c.lineTo(50, -56); c.stroke();
+      }
+
+      // Ears & face
+      c.beginPath(); c.arc(-40, -84, 8.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3);
+      c.beginPath(); c.arc(40, -84, 8.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3);
+      c.beginPath(); c.ellipse(0, -86, 40, 38, 0, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.6);
+
+      if (type === 'pharaoh') {
+        // Forehead band + cobra gold emblem + royal false beard!
+        roundRect(c, -40, -124, 80, 16, 6); fillStroke(c, '#facc15', INK, 3);
+        c.beginPath(); c.arc(0, -124, 7.5, 0, Math.PI * 2); fillStroke(c, '#dc2626', INK, 2.2);
+        roundRect(c, -7, -56, 14, 28, 4); fillStroke(c, '#1e3a8a', INK, 2.6);
+      } else if (type === 'archaeologist') {
+        // Classic pith helmet!
+        c.beginPath(); c.arc(0, -112, 42, Math.PI, 0, false); fillStroke(c, '#e7d7b1', INK, 3.4);
+        c.beginPath(); c.ellipse(0, -112, 54, 10, 0, 0, Math.PI * 2); fillStroke(c, '#d6c192', INK, 3.2);
+      } else if (type === 'worker') {
+        roundRect(c, -40, -120, 80, 12, 6); fillStroke(c, '#f8fafc', INK, 2.8);
+      } else {
+        c.beginPath(); c.arc(0, -104, 38, Math.PI, 0, false); c.closePath(); fillStroke(c, pal.hair, INK, 3);
+      }
+
+      // Eyes (blinking)
+      const blink = Math.sin(globalT * 2.2 + x) > 0.965;
+      if (blink) {
+        c.strokeStyle = INK; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(-20, -86); c.lineTo(-7, -86); c.moveTo(7, -86); c.lineTo(20, -86); c.stroke();
+      } else {
+        const er = emotion === 'shocked' ? 9.5 : 8;
+        c.beginPath(); c.arc(-13, -86, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.6);
+        c.beginPath(); c.arc(13, -86, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.6);
+        c.fillStyle = INK;
+        c.beginPath(); c.arc(-13, -86, emotion === 'shocked' ? 2.8 : 3.6, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(13, -86, emotion === 'shocked' ? 2.8 : 3.6, 0, Math.PI * 2); c.fill();
+      }
+
+      // Eyebrows & mouth
+      c.strokeStyle = INK; c.lineWidth = 3.2; c.lineCap = 'round';
+      if (emotion === 'shocked') {
+        c.beginPath(); c.moveTo(-22, -104); c.lineTo(-6, -104); c.moveTo(6, -104); c.lineTo(22, -104); c.stroke();
+        c.beginPath(); c.ellipse(0, -64, 7.5, 9, 0, 0, Math.PI * 2); fillStroke(c, '#591616', INK, 2.4);
+      } else if (emotion === 'determined') {
+        c.beginPath(); c.moveTo(-22, -100); c.lineTo(-6, -95); c.moveTo(22, -100); c.lineTo(6, -95); c.stroke();
+        c.beginPath(); c.moveTo(-11, -64); c.lineTo(11, -66); c.stroke();
+      } else {
+        c.beginPath(); c.moveTo(-20, -100); c.lineTo(-6, -100); c.moveTo(6, -100); c.lineTo(20, -100); c.stroke();
+        c.beginPath(); c.moveTo(-11, -65); c.quadraticCurveTo(0, -56, 11, -65); c.stroke();
+      }
+
+      c.restore();
+    }
+
+    // =========================================================================
+    // 12 DYNAMIC 9:16 ANCIENT EGYPT SCENES
+    // =========================================================================
+    function drawScene(c, scene, t, localT, progress) {
+      const bg = scene.bg;
+
+      if (bg === 'giza_sunset') {
+        const sky = c.createLinearGradient(0, 0, 0, 560);
+        sky.addColorStop(0, '#312e81'); sky.addColorStop(0.5, '#d97706'); sky.addColorStop(1, '#fde68a');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 560);
+        c.beginPath(); c.arc(270, 460, 108, 0, Math.PI * 2); c.fillStyle = 'rgba(255,244,185,0.72)'; c.fill();
+        // 3 Iconic Great Pyramids of Giza!
+        drawPyramid(c, 110, 535, 130, 175, '#d9a45b', '#9e6f31', false);
+        drawPyramid(c, 425, 535, 115, 155, '#d9a45b', '#9e6f31', false);
+        drawPyramid(c, 270, 545, 195, 290, '#f0cc80', '#be8e44', true);
+        // Rolling golden desert dunes
+        c.beginPath(); c.moveTo(0, 540); c.quadraticCurveTo(180, 515, 360, 545); c.quadraticCurveTo(460, 560, W, 530);
+        c.lineTo(W, H); c.lineTo(0, H); c.closePath();
+        fillStroke(c, '#d89b4b', INK, 3.6);
+        drawPalmTree(c, 70, 625, 145, t);
+        drawPalmTree(c, 470, 640, 125, t);
+      } else if (bg === 'pharaoh_court') {
+        const g = c.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, '#78350f'); g.addColorStop(0.5, '#f2d399'); g.addColorStop(1, '#92400e');
+        c.fillStyle = g; c.fillRect(0, 0, W, H);
+        // Lotus sandstone pillars
+        [68, 472].forEach((px) => {
+          c.beginPath(); c.rect(px - 36, 120, 72, 540); fillStroke(c, '#e5c98e', INK, 3.8);
+          c.fillStyle = '#2563eb'; c.fillRect(px - 36, 200, 72, 16);
+          c.fillStyle = '#dc2626'; c.fillRect(px - 36, 224, 72, 12);
+          c.fillStyle = '#facc15'; c.fillRect(px - 36, 244, 72, 14);
+        });
+        // Floor
+        c.beginPath(); c.rect(0, 610, W, 350); fillStroke(c, '#b0834d', INK, 4);
+        drawEgyptianChar(c, 'pharaoh', 'confident', 'hold_staff', 270, 535, 1.32, t);
+      } else if (bg === 'pyramid_blueprint') {
+        c.fillStyle = '#0f233b'; c.fillRect(0, 0, W, H);
+        c.strokeStyle = 'rgba(250,204,21,0.12)'; c.lineWidth = 1.5;
+        for (let gx = 0; gx < W; gx += 36) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, H); c.stroke(); }
+        for (let gy = 0; gy < H; gy += 36) { c.beginPath(); c.moveTo(0, gy); c.lineTo(W, gy); c.stroke(); }
+        drawPyramid(c, 270, 480, 175, 255, '#1e3a5f', '#122640', true);
+        // Stat cards
+        [['2.3M+', 'STONE BLOCKS', 145], ['2.5T+', 'PER BLOCK', 270], ['ZERO', 'MACHINES', 395]].forEach(([big, sub, sx]) => {
+          roundRect(c, sx - 58, 535, 116, 86, 10); fillStroke(c, 'rgba(15,35,59,0.92)', '#facc15', 3);
+          c.fillStyle = '#FFD60A'; c.font = '900 22px sans-serif'; c.textAlign = 'center'; c.fillText(big, sx, 572);
+          c.fillStyle = '#e0f2fe'; c.font = '800 10px sans-serif'; c.fillText(sub, sx, 602);
+        });
+      } else if (bg === 'stone_builders') {
+        const sky = c.createLinearGradient(0, 0, 0, 620);
+        sky.addColorStop(0, '#0284c7'); sky.addColorStop(0.75, '#fde68a'); sky.addColorStop(1, '#f5c678');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 625);
+        c.beginPath(); c.arc(430, 175, 52, 0, Math.PI * 2); c.fillStyle = '#fef08a'; c.fill();
+        // Pyramid under construction behind!
+        drawPyramid(c, 355, 540, 165, 225, '#e5c176', '#b8893f', false);
+        // Sand ramp
+        c.beginPath(); c.moveTo(0, 620); c.lineTo(540, 505); c.lineTo(W, H); c.lineTo(0, H); c.closePath();
+        fillStroke(c, '#d89b4b', INK, 3.8);
+        // Huge limestone block on wooden sledge pulled left!
+        const slide = Math.sin(t * 2.5) * 6;
+        roundRect(c, 285 + slide, 480, 128, 92, 6); fillStroke(c, '#e7d7b3', INK, 3.8);
+        roundRect(c, 275 + slide, 568, 148, 14, 4); fillStroke(c, '#7c4e2a', INK, 3);
+        // Pulling rope
+        c.strokeStyle = '#5c3c24'; c.lineWidth = 5;
+        c.beginPath(); c.moveTo(285 + slide, 535); c.lineTo(100, 540); c.stroke();
+        // Workers pulling!
+        drawEgyptianChar(c, 'worker', 'determined', 'pull', 120, 520, 0.96, t);
+        drawEgyptianChar(c, 'worker', 'determined', 'pull', 210, 505, 0.96, t);
+      } else if (bg === 'height_scale') {
+        const sky = c.createLinearGradient(0, 0, 0, 620);
+        sky.addColorStop(0, '#1e3a8a'); sky.addColorStop(1, '#fcd34d');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 620);
+        c.beginPath(); c.rect(0, 610, W, 350); fillStroke(c, '#c89246', INK, 4);
+        drawPyramid(c, 270, 610, 195, 365, '#f0cc80', '#be8e44', true);
+        // Height measuring arrow
+        c.strokeStyle = '#fef08a'; c.lineWidth = 4;
+        c.beginPath(); c.moveTo(492, 245); c.lineTo(492, 610); c.stroke();
+        roundRect(c, 355, 212, 165, 50, 10); fillStroke(c, '#0f172a', '#FFD60A', 3);
+        c.fillStyle = '#FFD60A'; c.font = '900 24px sans-serif'; c.textAlign = 'center';
+        c.fillText('146 m', 437, 245);
+        roundRect(c, 60, 128, 420, 44, 10); fillStroke(c, 'rgba(15,23,42,0.9)', '#FFD60A', 2.6);
+        c.fillStyle = '#FFFFFF'; c.font = '800 16px sans-serif';
+        c.fillText('TALLEST STRUCTURE FOR 3,800 YRS', 270, 156);
+      } else if (bg === 'sphinx_mystery') {
+        const sky = c.createLinearGradient(0, 0, 0, 560);
+        sky.addColorStop(0, '#1e1b4b'); sky.addColorStop(0.55, '#7e22ce'); sky.addColorStop(1, '#f59e0b');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 560);
+        drawStars(c, 35, 300, t);
+        drawPyramid(c, 320, 535, 185, 270, '#c89b52', '#8a622a', true);
+        // Desert ground
+        c.beginPath(); c.rect(0, 535, W, 425); fillStroke(c, '#b87d39', INK, 3.8);
+        // Stylized Great Sphinx silhouette!
+        roundRect(c, 85, 480, 215, 95, 22); fillStroke(c, '#d9aa64', INK, 3.8);
+        roundRect(c, 45, 540, 125, 42, 14); fillStroke(c, '#e6bd78', INK, 3.5);
+        roundRect(c, 105, 410, 78, 86, 18); fillStroke(c, '#e6bd78', INK, 3.6);
+        // Floating glowing question marks!
+        c.fillStyle = '#FFD60A'; c.strokeStyle = INK; c.lineWidth = 6;
+        c.font = '900 58px sans-serif'; c.textAlign = 'center';
+        [[130, 260, 0], [415, 220, 1.8], [270, 175, 3.1]].forEach(([qx, qy, ph]) => {
+          const dy = Math.sin(t * 2.2 + ph) * 10;
+          c.strokeText('?', qx, qy + dy); c.fillText('?', qx, qy + dy);
+        });
+      } else if (bg === 'royal_tomb') {
+        const g = c.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, '#1c1209'); g.addColorStop(0.6, '#452b14'); g.addColorStop(1, '#1a1109');
+        c.fillStyle = g; c.fillRect(0, 0, W, H);
+        // Wall torches with warm glow!
+        [105, 435].forEach((tx) => {
+          const gl = c.createRadialGradient(tx, 345, 8, tx, 345, 130);
+          gl.addColorStop(0, 'rgba(255,190,80,0.55)'); gl.addColorStop(1, 'rgba(255,120,20,0)');
+          c.fillStyle = gl; c.beginPath(); c.arc(tx, 345, 130, 0, Math.PI * 2); c.fill();
+          roundRect(c, tx - 7, 355, 14, 58, 3); fillStroke(c, '#5c3c24', INK, 2.8);
+          drawFlame(c, tx, 356, 26, 44 + Math.sin(t * 14 + tx) * 6);
+        });
+        // Floor
+        c.beginPath(); c.rect(0, 560, W, 400); fillStroke(c, '#3d2817', INK, 4);
+        // Golden Sarcophagus!
+        roundRect(c, 155, 460, 230, 125, 16); fillStroke(c, '#eab308', INK, 4.5);
+        roundRect(c, 175, 480, 190, 85, 10); fillStroke(c, '#1d4ed8', '#facc15', 3.5);
+        drawSparkle(c, 270, 522, 22 + Math.sin(t * 4) * 5, '#fef08a');
+        // Pharaoh gold treasure piles
+        [-115, 115].forEach((dx) => {
+          c.beginPath(); c.arc(270 + dx, 578, 28, Math.PI, 0, false); fillStroke(c, '#facc15', INK, 3);
+        });
+      } else if (bg === 'afterlife_stars') {
+        const sky = c.createLinearGradient(0, 0, 0, 620);
+        sky.addColorStop(0, '#04091a'); sky.addColorStop(1, '#1e3a8a');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 620);
+        drawStars(c, 85, 520, t);
+        // Orion's Belt glowing trio of stars!
+        [[210, 185], [270, 165], [330, 145]].forEach(([sx, sy]) => {
+          drawSparkle(c, sx, sy, 14 + Math.sin(t * 4 + sx) * 4, '#fef08a');
+        });
+        // Golden afterlife beam rising from pyramid apex!
+        const beam = c.createLinearGradient(270, 315, 270, 155);
+        beam.addColorStop(0, 'rgba(250,204,21,0.58)'); beam.addColorStop(1, 'rgba(250,204,21,0)');
+        c.fillStyle = beam;
+        c.beginPath(); c.moveTo(245, 325); c.lineTo(295, 325); c.lineTo(360, 130); c.lineTo(180, 130); c.closePath(); c.fill();
+        drawPyramid(c, 270, 600, 185, 280, '#2a4570', '#132440', true);
+        c.beginPath(); c.rect(0, 595, W, 365); fillStroke(c, '#1c1917', INK, 3.8);
+      } else if (bg === 'pyramid_cutaway') {
+        c.fillStyle = '#181410'; c.fillRect(0, 0, W, H);
+        drawPyramid(c, 270, 600, 225, 330, '#d8aa5b', '#a87c36', true);
+        // Internal passages & chambers!
+        c.strokeStyle = '#1c140e'; c.lineWidth = 14; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(155, 480); c.lineTo(245, 545); c.lineTo(345, 470); c.stroke();
+        // King's chamber
+        roundRect(c, 232, 395, 76, 46, 4); fillStroke(c, '#facc15', INK, 3);
+        // Queen's chamber
+        roundRect(c, 238, 495, 64, 38, 4); fillStroke(c, '#38bdf8', INK, 3);
+        // Grand gallery diagonal
+        c.strokeStyle = '#fde047'; c.lineWidth = 8;
+        c.beginPath(); c.moveTo(215, 505); c.lineTo(270, 442); c.stroke();
+        // Crisp pill labels so text never blends into sandstone
+        c.textAlign = 'center'; c.font = '900 12px sans-serif';
+        roundRect(c, 198, 360, 144, 24, 6); fillStroke(c, 'rgba(15,23,42,0.9)', '#FFD60A', 2);
+        c.fillStyle = '#FFD60A'; c.fillText("KING'S CHAMBER", 270, 376);
+        roundRect(c, 192, 542, 156, 24, 6); fillStroke(c, 'rgba(15,23,42,0.9)', '#7dd3fc', 2);
+        c.fillStyle = '#7dd3fc'; c.fillText("QUEEN'S CHAMBER", 270, 558);
+      } else if (bg === 'archaeologist_dig') {
+        const g = c.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, '#2c1f14'); g.addColorStop(1, '#5c3c24');
+        c.fillStyle = g; c.fillRect(0, 0, W, H);
+        // Carved sandstone hieroglyph wall panel
+        roundRect(c, 55, 165, 430, 340, 10); fillStroke(c, '#c29b61', INK, 4);
+        // Horizontal register dividers
+        c.strokeStyle = 'rgba(72,46,20,0.5)'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(75, 275); c.lineTo(465, 275); c.moveTo(75, 385); c.lineTo(465, 385); c.stroke();
+        // Custom 2D vector hieroglyphs (Ankh, Eye of Horus, Sun Disk, Mini Pyramids, Water Waves)
+        c.strokeStyle = '#5c3818'; c.fillStyle = '#5c3818'; c.lineWidth = 4; c.lineCap = 'round';
+        // Row 1: Ankh, Sun Disk, Mini Pyramid, Ankh
+        [130, 410].forEach((ax) => {
+          c.beginPath(); c.ellipse(ax, 206, 12, 15, 0, 0, Math.PI * 2); c.stroke();
+          c.beginPath(); c.moveTo(ax, 221); c.lineTo(ax, 256); c.moveTo(ax - 16, 232); c.lineTo(ax + 16, 232); c.stroke();
+        });
+        c.beginPath(); c.arc(225, 225, 18, 0, Math.PI * 2); fillStroke(c, '#eab308', '#5c3818', 3);
+        c.beginPath(); c.moveTo(318, 200); c.lineTo(290, 248); c.lineTo(346, 248); c.closePath(); fillStroke(c, '#92400e', '#5c3818', 3);
+        // Row 2: Eye of Horus + stylized wavy Nile lines
+        c.beginPath(); c.ellipse(270, 326, 36, 18, 0, 0, Math.PI * 2); fillStroke(c, '#f8fafc', '#5c3818', 3.5);
+        c.beginPath(); c.arc(270, 326, 9, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.moveTo(270, 344); c.lineTo(270, 366); c.moveTo(240, 338); c.quadraticCurveTo(230, 355, 246, 366); c.stroke();
+        [135, 395].forEach((wx) => {
+          c.beginPath();
+          c.moveTo(wx - 34, 322); c.quadraticCurveTo(wx - 17, 308, wx, 322); c.quadraticCurveTo(wx + 17, 336, wx + 34, 322);
+          c.moveTo(wx - 34, 344); c.quadraticCurveTo(wx - 17, 330, wx, 344); c.quadraticCurveTo(wx + 17, 358, wx + 34, 344);
+          c.stroke();
+        });
+        // Row 3: Scarab sun dots & chevron triangles
+        for (let tx = 110; tx <= 430; tx += 80) {
+          c.beginPath(); c.moveTo(tx, 412); c.lineTo(tx - 18, 444); c.lineTo(tx + 18, 444); c.closePath();
+          fillStroke(c, tx % 160 === 110 ? '#1d4ed8' : '#b45309', '#5c3818', 2.8);
+        }
+        c.beginPath(); c.rect(0, 560, W, 400); fillStroke(c, '#8c6239', INK, 4);
+        drawEgyptianChar(c, 'archaeologist', 'shocked', 'inspect', 270, 520, 1.32, t);
+      } else if (bg === 'seven_wonders') {
+        const sky = c.createLinearGradient(0, 0, 0, 535);
+        sky.addColorStop(0, '#0284c7'); sky.addColorStop(1, '#bae6fd');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 535);
+        drawPyramid(c, 125, 535, 120, 165, '#e8c47a', '#b68940', false);
+        drawPyramid(c, 330, 540, 195, 290, '#f3d188', '#be8e44', true);
+        c.beginPath(); c.rect(0, 535, W, 425); fillStroke(c, '#dda452', INK, 3.8);
+        // Happy modern tourists visiting today!
+        drawEgyptianChar(c, 'tourist', 'happy', 'wave', 175, 545, 1.05, t);
+        drawEgyptianChar(c, 'archaeologist', 'happy', 'wave', 365, 545, 1.05, t);
+        // Badge: 7 WONDERS
+        roundRect(c, 95, 130, 350, 52, 14); fillStroke(c, '#991b1b', '#FFD60A', 3.5);
+        c.fillStyle = '#FFD60A'; c.font = '900 18px sans-serif'; c.textAlign = 'center';
+        c.fillText('7 WONDERS OF THE ANCIENT WORLD', 270, 162);
+      } else if (bg === 'giza_night_finale') {
+        const sky = c.createLinearGradient(0, 0, 0, 590);
+        sky.addColorStop(0, '#050b18'); sky.addColorStop(1, '#1e293b');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 590);
+        drawStars(c, 75, 500, t);
+        drawPyramid(c, 115, 565, 125, 168, '#b58b47', '#6c4d1f', false);
+        drawPyramid(c, 425, 565, 110, 150, '#b58b47', '#6c4d1f', false);
+        drawPyramid(c, 270, 575, 195, 295, '#eab308', '#a16207', true);
+        c.beginPath(); c.rect(0, 568, W, 392); fillStroke(c, '#292018', INK, 3.8);
+        c.fillStyle = '#FFD60A'; c.strokeStyle = INK; c.lineWidth = 8; c.font = '900 44px "Arial Black", sans-serif'; c.textAlign = 'center';
+        c.strokeText('4,500 YEARS', 270, 195); c.fillText('4,500 YEARS', 270, 195);
+        c.fillStyle = '#FFFFFF'; c.font = '800 22px sans-serif'; c.lineWidth = 5;
+        c.strokeText('STILL STANDING STRONG', 270, 232); c.fillText('STILL STANDING STRONG', 270, 232);
+      }
+    }
+
+    function drawFx(c, fx, t) {
+      if (!fx || fx === 'none') return;
+      c.save();
+      if (fx === 'dust') {
+        particles.slice(0, 32).forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.4 + p.phase) * 0.03) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 0.35) % 1 + 1) % 1 * H;
+          c.fillStyle = 'rgba(255,232,175,0.40)'; c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'sparkles') {
+        particles.slice(0, 22).forEach((p) => {
+          drawSparkle(c, p.x * W, p.y * 540, 4 + Math.abs(Math.sin(t * 2.2 + p.phase)) * 6, 'rgba(255,230,130,0.8)');
+        });
+      } else if (fx === 'embers') {
+        particles.slice(0, 34).forEach((p, i) => {
+          const x = ((p.x + Math.sin(t + p.phase) * 0.04) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 1.3) % 1 + 1) % 1 * H;
+          c.fillStyle = i % 2 === 0 ? 'rgba(251,146,60,0.85)' : 'rgba(253,224,71,0.85)';
+          c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'sunrays') {
+        c.fillStyle = 'rgba(255,244,185,0.10)';
+        for (let i = 0; i < 3; i++) {
+          const rx = 60 + i * 165 + Math.sin(t * 0.35 + i) * 16;
+          c.beginPath(); c.moveTo(rx, 0); c.lineTo(rx + 85, 0); c.lineTo(rx + 185, H); c.lineTo(rx + 45, H); c.closePath(); c.fill();
+        }
+      }
+      c.restore();
+    }
+
+    function drawTopBadge(c, banner) {
+      if (!banner) return;
+      c.save();
+      roundRect(c, 145, 44, 250, 42, 21);
+      c.fillStyle = 'rgba(15, 18, 28, 0.80)'; c.fill();
+      c.strokeStyle = '#FFD60A'; c.lineWidth = 2.6; c.stroke();
+      c.fillStyle = '#FFD60A'; c.font = '900 18px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(banner.toUpperCase(), 270, 66);
+      c.restore();
+    }
+
+    function drawWatermark(c) {
+      c.save();
+      const x = 270, y = 875;
+      if (logoReady && logoImg) {
+        c.globalAlpha = 0.88;
+        c.drawImage(logoImg, x - 62, y - 24, 48, 48);
+      }
+      c.globalAlpha = 0.85;
+      roundRect(c, x - 6, y - 14, 92, 28, 8);
+      c.fillStyle = 'rgba(0,0,0,0.58)'; c.fill();
+      c.fillStyle = '#FFD60A'; c.font = '800 12px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('LifeTales3D', x + 40, y);
+      c.restore();
+    }
+
+    function drawSyncedCaptions(c, scene, localT, dur) {
+      const text = (scene.caption || '').trim();
+      if (!text) return;
+      const wb = Array.isArray(scene.wordTimings) && scene.wordTimings.length ? scene.wordTimings : null;
+      const words = text.split(/\s+/);
+      let activeIdx = 0;
+      if (wb) {
+        const vt = localT - 0.15;
+        let found = 0;
+        for (let i = 0; i < wb.length; i++) if (vt >= wb[i][0]) found = i;
+        activeIdx = Math.min(words.length - 1, Math.round((found / Math.max(1, wb.length - 1)) * (words.length - 1)));
+      } else {
+        activeIdx = Math.min(words.length - 1, Math.floor((localT / Math.max(0.1, dur)) * words.length));
+      }
+
+      const chunkSize = 3;
+      const cs = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(cs, cs + chunkSize);
+
+      c.save();
+      const fs = chunk.join(' ').length > 18 ? 36 : 42;
+      c.font = `900 ${fs}px "Arial Black", Impact, sans-serif`;
+      c.textBaseline = 'middle';
+      const gap = 16;
+      const widths = chunk.map((w) => c.measureText(w.toUpperCase()).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+      const cy = 755;
+
+      if (totalW > 440 && chunk.length > 1) {
+        const half = Math.ceil(chunk.length / 2);
+        const lines = [
+          { words: chunk.slice(0, half), startIdx: cs, y: cy - 26 },
+          { words: chunk.slice(half), startIdx: cs + half, y: cy + 26 }
+        ];
+        const maxW = Math.max(...lines.map((ln) => ln.words.map((w) => c.measureText(w.toUpperCase()).width).reduce((a, b) => a + b, 0) + gap * (ln.words.length - 1)));
+        const pw = Math.min(496, maxW + 44);
+        roundRect(c, 270 - pw / 2, cy - 58, pw, 116, 18);
+        c.fillStyle = 'rgba(0,0,0,0.48)'; c.fill();
+        lines.forEach((ln) => {
+          const arr = ln.words.map((w) => c.measureText(w.toUpperCase()).width);
+          const ltW = arr.reduce((a, b) => a + b, 0) + gap * (ln.words.length - 1);
+          const s = ltW > 440 ? 440 / ltW : 1;
+          c.save(); c.translate(270, ln.y); c.scale(s, s);
+          let cx = -ltW / 2;
+          ln.words.forEach((wd, i) => {
+            drawWord(c, wd.toUpperCase(), cx + arr[i] / 2, 0, (ln.startIdx + i) === activeIdx);
+            cx += arr[i] + gap;
+          });
+          c.restore();
+        });
+      } else {
+        const s = totalW > 440 ? 440 / totalW : 1;
+        const pw = Math.min(496, totalW * s + 44);
+        roundRect(c, 270 - pw / 2, cy - 38, pw, 76, 16);
+        c.fillStyle = 'rgba(0,0,0,0.48)'; c.fill();
+        c.save(); c.translate(270, cy); c.scale(s, s);
+        let cx = -totalW / 2;
+        chunk.forEach((wd, i) => {
+          drawWord(c, wd.toUpperCase(), cx + widths[i] / 2, 0, (cs + i) === activeIdx);
+          cx += widths[i] + gap;
+        });
+        c.restore();
+      }
+      c.restore();
+    }
+
+    function drawWord(c, up, cx, cy, isAct) {
+      c.save(); c.translate(cx, cy);
+      if (isAct) c.scale(1.08, 1.08);
+      c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 8.5; c.strokeStyle = '#080808';
+      c.strokeText(up, 0, 0);
+      c.fillStyle = isAct ? '#FFD60A' : '#FFFFFF';
+      c.fillText(up, 0, 0);
+      c.restore();
+    }
+
+    function getSceneAt(t) {
+      let acc = 0;
+      for (let i = 0; i < project.scenes.length; i++) {
+        const d = Math.max(2, Number(project.scenes[i].duration) || 5);
+        if (t < acc + d || i === project.scenes.length - 1) {
+          const lt = Math.max(0, Math.min(d, t - acc));
+          return { index: i, scene: project.scenes[i], localT: lt, dur: d, progress: lt / d };
+        }
+        acc += d;
+      }
+      return { index: 0, scene: project.scenes[0], localT: 0, dur: 5, progress: 0 };
+    }
+
+    function renderFrame(t) {
+      const { scene, localT, dur, progress } = getSceneAt(t);
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      let camS = 1, camX = 0, camY = 0;
+      if (scene.camera === 'zoomIn') camS = 1 + progress * 0.08;
+      else if (scene.camera === 'zoomOut') camS = 1.09 - progress * 0.09;
+      else if (scene.camera === 'panRight') { camS = 1.06; camX = -14 + progress * 28; }
+      else if (scene.camera === 'panLeft') { camS = 1.06; camX = 14 - progress * 28; }
+
+      ctx.save();
+      ctx.translate(W / 2 + camX, H / 2 + camY);
+      ctx.scale(camS, camS);
+      ctx.translate(-W / 2, -H / 2);
+      drawScene(ctx, scene, t, localT, progress);
+      drawFx(ctx, scene.fx, t);
+      ctx.restore();
+
+      const vig = ctx.createRadialGradient(270, 480, 210, 270, 480, 580);
+      vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.40)');
+      ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+
+      if (localT < 0.22) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - localT / 0.22) * 0.36})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      drawTopBadge(ctx, scene.banner);
+      drawSyncedCaptions(ctx, scene, localT, dur);
+      drawWatermark(ctx);
+      ctx.restore();
+    }
+
+    function renderThumbnailDataUrl() {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      drawScene(ctx, { bg: 'giza_sunset' }, 2.2, 1.0, 0.4);
+      drawEgyptianChar(ctx, 'pharaoh', 'confident', 'hold_staff', 270, 608, 1.16, 2.2);
+      drawFx(ctx, 'sparkles', 2.2);
+
+      const gr = ctx.createLinearGradient(0, 0, 0, 320);
+      gr.addColorStop(0, 'rgba(15,10,30,0.82)'); gr.addColorStop(1, 'rgba(15,10,30,0)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, 320);
+
+      ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 10; ctx.strokeStyle = '#080808';
+      ctx.font = '900 44px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('THE MYSTERY OF', 270, 118); ctx.fillStyle = '#FFFFFF'; ctx.fillText('THE MYSTERY OF', 270, 118);
+      ctx.font = '900 66px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('PYRAMIDS!', 270, 198); ctx.fillStyle = '#FFD60A'; ctx.fillText('PYRAMIDS!', 270, 198);
+
+      roundRect(ctx, 130, 745, 280, 50, 12); fillStroke(ctx, '#991b1b', '#FFD60A', 3.5);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '900 22px sans-serif';
+      ctx.fillText('4,500 YEARS AGO', 270, 778);
+      drawWatermark(ctx);
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    window.__DOC_STUDIO__ = {
+      setProject: (p) => { project = p; },
+      setLogoDataUrl: (url) => new Promise((resolve) => {
+        logoImg = new Image();
+        logoImg.onload = () => { logoReady = true; resolve(true); };
+        logoImg.onerror = () => resolve(false);
+        logoImg.src = url;
+      }),
+      setSize: (w, h) => { canvas.width = w; canvas.height = h; },
+      getTotalDuration: () => project.scenes.reduce((a, s) => a + Math.max(2, Number(s.duration) || 5), 0),
+      renderFrameToDataUrl: (t, q = 0.88) => { renderFrame(t); return canvas.toDataURL('image/jpeg', q); },
+      renderThumbnailDataUrl: () => renderThumbnailDataUrl()
+    };
+  })();
+  </script>
+</body>
+</html>

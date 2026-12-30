@@ -1,0 +1,105 @@
+{
+  "title": "The Mysterious History of the Great Pyramids of Egypt",
+  "channel": "LifeTales3D",
+  "handle": "@LifeTales3D-v6n",
+  "voice": "en-US-ChristopherNeural",
+  "rate": "-4%",
+  "scenes": [
+    {
+      "bg": "giza_sunset",
+      "banner": "ANCIENT EGYPT",
+      "camera": "zoomIn",
+      "fx": "dust",
+      "sfx": "boom",
+      "caption": "Thousands of years ago, in ancient Egypt, humans built one of the most incredible structures in history: the Great Pyramid of Giza."
+    },
+    {
+      "bg": "pharaoh_court",
+      "banner": "4,500 YEARS AGO",
+      "camera": "panRight",
+      "fx": "sunrays",
+      "sfx": "whoosh",
+      "caption": "It was built around 4,500 years ago during the reign of Pharaoh Khufu, a powerful ruler of the Old Kingdom."
+    },
+    {
+      "bg": "pyramid_blueprint",
+      "banner": "2.3M BLOCKS",
+      "camera": "zoomIn",
+      "fx": "sparkles",
+      "sfx": "none",
+      "caption": "But what makes this pyramid so fascinating? It was constructed using millions of stone blocks, many weighing several tons each."
+    },
+    {
+      "bg": "stone_builders",
+      "banner": "NO MACHINES",
+      "camera": "panLeft",
+      "fx": "dust",
+      "sfx": "whoosh",
+      "caption": "Even today, people are amazed by how ancient Egyptians moved such gigantic stones without any modern machines."
+    },
+    {
+      "bg": "height_scale",
+      "banner": "146 METERS",
+      "camera": "zoomOut",
+      "fx": "sunrays",
+      "sfx": "boom",
+      "caption": "Originally about 146 meters tall, the Great Pyramid stood as the tallest human-made structure on Earth for thousands of years."
+    },
+    {
+      "bg": "sphinx_mystery",
+      "banner": "THE MYSTERY",
+      "camera": "zoomIn",
+      "fx": "sparkles",
+      "sfx": "whoosh",
+      "caption": "But there is another mystery. Why did the ancient Egyptians build such massive pyramids across the desert?"
+    },
+    {
+      "bg": "royal_tomb",
+      "banner": "ROYAL TOMB",
+      "camera": "zoomIn",
+      "fx": "embers",
+      "sfx": "boom",
+      "caption": "They were built as royal tombs, carefully designed to protect the pharaohs and guard their treasures for eternity."
+    },
+    {
+      "bg": "afterlife_stars",
+      "banner": "THE AFTERLIFE",
+      "camera": "panRight",
+      "fx": "sparkles",
+      "sfx": "whoosh",
+      "caption": "According to ancient Egyptian beliefs, these monuments helped guide the pharaoh's spirit on its journey into the afterlife."
+    },
+    {
+      "bg": "pyramid_cutaway",
+      "banner": "HIDDEN CHAMBERS",
+      "camera": "zoomIn",
+      "fx": "dust",
+      "sfx": "none",
+      "caption": "Inside the pyramid, hidden chambers and narrow passageways reveal astonishing mastery of ancient Egyptian engineering."
+    },
+    {
+      "bg": "archaeologist_dig",
+      "banner": "DISCOVERIES",
+      "camera": "panLeft",
+      "fx": "dust",
+      "sfx": "whoosh",
+      "caption": "Archaeologists still explore its secrets today, uncovering clues about the skilled workers who shaped this wonder."
+    },
+    {
+      "bg": "seven_wonders",
+      "banner": "ANCIENT WONDER",
+      "camera": "zoomOut",
+      "fx": "sunrays",
+      "sfx": "boom",
+      "caption": "Today, the Great Pyramid remains one of the Seven Wonders of the Ancient World, welcoming millions of visitors every year."
+    },
+    {
+      "bg": "giza_night_finale",
+      "banner": "TIMELESS LEGEND",
+      "camera": "zoomIn",
+      "fx": "sparkles",
+      "sfx": "boom",
+      "caption": "How did a civilization thousands of years ago build something so extraordinary that the entire world still talks about it today?"
+    }
+  ]
+}
