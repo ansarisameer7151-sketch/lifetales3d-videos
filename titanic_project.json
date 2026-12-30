@@ -1,0 +1,105 @@
+{
+  "title": "Titanic: The Ship That Was Never Supposed to Sink!",
+  "channel": "LifeTales3D",
+  "handle": "@LifeTales3D-v6n",
+  "voice": "en-US-ChristopherNeural",
+  "rate": "-4%",
+  "scenes": [
+    {
+      "bg": "titanic_sail",
+      "banner": "APRIL 1912",
+      "camera": "zoomIn",
+      "fx": "sparkles",
+      "sfx": "boom",
+      "caption": "Imagine boarding a giant floating palace that everyone believed could never sink!"
+    },
+    {
+      "bg": "titanic_deck",
+      "banner": "APRIL 10, 1912",
+      "camera": "panRight",
+      "fx": "dust",
+      "sfx": "whoosh",
+      "caption": "On April 10, 1912, the RMS Titanic left England on its very first voyage across the Atlantic Ocean."
+    },
+    {
+      "bg": "titanic_blueprint",
+      "banner": "UNSINKABLE?",
+      "camera": "zoomIn",
+      "fx": "dust",
+      "sfx": "none",
+      "caption": "It was one of the largest and most luxurious ships ever built, carrying more than 2,200 passengers and crew."
+    },
+    {
+      "bg": "atlantic_map",
+      "banner": "MAIDEN VOYAGE",
+      "camera": "panLeft",
+      "fx": "dust",
+      "sfx": "whoosh",
+      "caption": "Sailing smoothly toward New York City, travelers dreamed of a safe and unforgettable journey across the sea."
+    },
+    {
+      "bg": "titanic_night_deck",
+      "banner": "APRIL 14 · NIGHT",
+      "camera": "zoomIn",
+      "fx": "snow",
+      "sfx": "none",
+      "caption": "But on the freezing, moonless night of April 14, danger waited silently in the dark ahead."
+    },
+    {
+      "bg": "iceberg_collision",
+      "banner": "COLLISION!",
+      "camera": "shake",
+      "fx": "snow",
+      "sfx": "boom",
+      "caption": "Suddenly, disaster struck. The Titanic collided with a massive iceberg, tearing a deadly gash along its hull."
+    },
+    {
+      "bg": "flooding_hull",
+      "banner": "FLOODING",
+      "camera": "zoomIn",
+      "fx": "dust",
+      "sfx": "boom",
+      "caption": "Icy water rushed quickly into the ship's lower compartments, pulling the giant bow deeper and deeper beneath the waves."
+    },
+    {
+      "bg": "distress_rockets",
+      "banner": "SOS · DISTRESS",
+      "camera": "panRight",
+      "fx": "embers",
+      "sfx": "whoosh",
+      "caption": "Distress rockets lit up the midnight sky as wireless operators desperately sent emergency calls for help."
+    },
+    {
+      "bg": "lifeboats",
+      "banner": "RESCUE EFFORTS",
+      "camera": "zoomOut",
+      "fx": "snow",
+      "sfx": "none",
+      "caption": "Passengers rushed into lifeboats in the freezing darkness, though tragically, there were not enough boats for everyone on board."
+    },
+    {
+      "bg": "sinking_final",
+      "banner": "2:20 AM · APR 15",
+      "camera": "zoomIn",
+      "fx": "snow",
+      "sfx": "boom",
+      "caption": "Despite heroic rescue efforts, in the early hours of April 15, the Titanic sank into the freezing Atlantic Ocean."
+    },
+    {
+      "bg": "newspaper_shock",
+      "banner": "WORLD SHOCKED",
+      "camera": "zoomOut",
+      "fx": "dust",
+      "sfx": "boom",
+      "caption": "More than 1,500 people lost their lives. When the news broke, the entire world was left stunned and heartbroken."
+    },
+    {
+      "bg": "ocean_wreck",
+      "banner": "12,500 FT DEEP",
+      "camera": "zoomIn",
+      "fx": "marine",
+      "sfx": "whoosh",
+      "caption": "The ship that was called unsinkable now rests in darkness on the ocean floor… lost forever on its very first voyage."
+    }
+  ]
+}

@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Titanic — 9:16 2D Animated Short Renderer</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #070b14; overflow: hidden; }
+    canvas { display: block; height: 100vh; width: auto; margin: 0 auto; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    // Logical 9:16Shorts coordinate system (540x960 scaled cleanly to 1080x1920!)
+    const W = 540;
+    const H = 960;
+    const INK = '#15100d';
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    let project = { title: 'Titanic', channel: 'LifeTales3D', scenes: [] };
+    let logoImg = null;
+    let logoReady = false;
+
+    const particles = Array.from({ length: 75 }, (_, i) => ({
+      x: ((i * 73.13) % 100) / 100,
+      y: ((i * 41.77) % 100) / 100,
+      r: 1.5 + (i % 5) * 0.85,
+      speed: 0.05 + (i % 8) * 0.014,
+      phase: i * 1.19
+    }));
+
+    function fillStroke(c, fill, stroke = INK, lw = 3.2) {
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke && lw > 0) {
+        c.strokeStyle = stroke;
+        c.lineWidth = lw;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.stroke();
+      }
+    }
+
+    function roundRect(c, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      c.beginPath();
+      c.moveTo(x + rr, y);
+      c.lineTo(x + w - rr, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + rr);
+      c.lineTo(x + w, y + h - rr);
+      c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      c.lineTo(x + rr, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - rr);
+      c.lineTo(x, y + rr);
+      c.quadraticCurveTo(x, y, x + rr, y);
+      c.closePath();
+    }
+
+    function drawSparkle(c, x, y, r, col = '#ffffff') {
+      c.save(); c.translate(x, y); c.fillStyle = col;
+      c.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? r : r * 0.25;
+        if (i === 0) c.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else c.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      c.closePath(); c.fill(); c.restore();
+    }
+
+    function drawStars(c, count, maxY, t) {
+      for (let i = 0; i < count; i++) {
+        const sx = ((i * 97.3) % W);
+        const sy = ((i * 53.7) % maxY);
+        const tw = 0.45 + 0.55 * Math.sin(t * 2.5 + i * 1.7);
+        c.fillStyle = `rgba(255, 250, 225, ${tw})`;
+        c.beginPath(); c.arc(sx, sy, (i % 3 === 0 ? 2.1 : 1.2), 0, Math.PI * 2); c.fill();
+      }
+    }
+
+    function drawWaves(c, startY, endY, baseCol, lineCol, t, amp = 7) {
+      c.fillStyle = baseCol;
+      c.fillRect(0, startY, W, endY - startY);
+      c.strokeStyle = lineCol;
+      c.lineWidth = 2.4;
+      for (let y = startY + 18; y < endY; y += 26) {
+        const shift = Math.sin(t * 1.7 + y * 0.05) * 16;
+        c.beginPath();
+        c.moveTo(-24 + shift, y);
+        for (let x = 0; x <= W + 80; x += 80) {
+          c.quadraticCurveTo(x + 20 + shift, y - amp, x + 40 + shift, y);
+          c.quadraticCurveTo(x + 60 + shift, y + amp, x + 80 + shift, y);
+        }
+        c.stroke();
+      }
+    }
+
+    // Iconic 4-Funnel RMS Titanic cartoon vector!
+    function drawTitanicShip(c, cx, cy, scale, angle, globalT, options = {}) {
+      const { smoke = true, lights = true, wreck = false } = options;
+      c.save();
+      c.translate(cx, cy);
+      c.rotate(angle);
+      c.scale(scale, scale);
+
+      const funnelBody = wreck ? '#4a3d33' : '#e0a94c';
+      const funnelTop = wreck ? '#2c241e' : '#18181b';
+      const superCol = wreck ? '#57534e' : '#f4f5f7';
+      const hullBlack = wreck ? '#2b2a29' : '#181a20';
+      const hullRed = wreck ? '#4a2b25' : '#9f1d20';
+
+      // Smoke plumes from first 3 funnels
+      if (smoke && !wreck) {
+        [-105, -35, 35].forEach((fx, idx) => {
+          for (let k = 0; k < 4; k++) {
+            const p = ((globalT * 0.8 + k * 0.25 + idx * 0.1) % 1);
+            const sx = fx - p * 85 - 8;
+            const sy = -126 - p * 68;
+            c.fillStyle = `rgba(226, 232, 240, ${(1 - p) * 0.55})`;
+            c.beginPath(); c.arc(sx, sy, 14 + p * 22, 0, Math.PI * 2); c.fill();
+          }
+        });
+      }
+
+      // Masts
+      c.strokeStyle = wreck ? '#3f3830' : '#4a3525'; c.lineWidth = 5;
+      c.beginPath(); c.moveTo(155, -20); c.lineTo(165, -135); c.stroke();
+      c.beginPath(); c.moveTo(-165, -20); c.lineTo(-175, -125); c.stroke();
+
+      // 4 Iconic Funnels (tilted slightly aft!)
+      [-105, -35, 35, 105].forEach((fx, i) => {
+        if (wreck && i >= 2) return; // broken rear funnels on wreck
+        c.save(); c.translate(fx, -48); c.rotate(-0.14);
+        roundRect(c, -17, -76, 34, 76, 4); fillStroke(c, funnelBody, INK, 3.2);
+        roundRect(c, -17, -76, 34, 24, 3); fillStroke(c, funnelTop, INK, 3);
+        c.restore();
+      });
+
+      // White upper superstructure decks
+      roundRect(c, -170, -52, 340, 34, 4); fillStroke(c, superCol, INK, 3.2);
+      roundRect(c, -195, -26, 390, 28, 3); fillStroke(c, superCol, INK, 3.2);
+
+      // Porthole / cabin lights
+      if (lights && !wreck) {
+        c.fillStyle = '#fde047';
+        for (let lx = -152; lx <= 152; lx += 22) {
+          c.fillRect(lx - 4, -42, 8, 8);
+          c.fillRect(lx - 4, -17, 8, 8);
+        }
+      }
+
+      // Iconic black hull + red keel stripe + gold sheer line
+      c.beginPath();
+      c.moveTo(-225, -4);
+      c.lineTo(235, -12); // high bow
+      c.lineTo(212, 56);
+      c.lineTo(-208, 56);
+      c.closePath();
+      fillStroke(c, hullBlack, INK, 3.8);
+
+      // Red lower waterline
+      c.beginPath();
+      c.moveTo(-213, 30); c.lineTo(220, 30); c.lineTo(212, 56); c.lineTo(-208, 56); c.closePath();
+      fillStroke(c, hullRed, INK, 3);
+
+      // Gold sheer stripe
+      c.strokeStyle = wreck ? '#78716c' : '#eab308'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(-221, 5); c.lineTo(231, -3); c.stroke();
+
+      // Hull porthole dots
+      if (lights && !wreck) {
+        c.fillStyle = '#fef08a';
+        for (let px = -180; px <= 185; px += 24) {
+          c.beginPath(); c.arc(px, 16, 2.8, 0, Math.PI * 2); c.fill();
+        }
+      }
+
+      // White bow name detail
+      c.fillStyle = wreck ? '#a8a29e' : '#f8fafc';
+      c.font = '800 10px sans-serif';
+      c.textAlign = 'center';
+      c.fillText('TITANIC', 168, 12);
+
+      c.restore();
+    }
+
+    function drawIceberg(c, cx, cy, scale, globalT) {
+      const bob = Math.sin(globalT * 1.4) * 3;
+      c.save();
+      c.translate(cx, cy + bob);
+      c.scale(scale, scale);
+      c.beginPath();
+      c.moveTo(-125, 110);
+      c.lineTo(-105, -20);
+      c.lineTo(-55, -135);
+      c.lineTo(-18, -75);
+      c.lineTo(22, -165);
+      c.lineTo(78, -60);
+      c.lineTo(122, 18);
+      c.lineTo(132, 110);
+      c.closePath();
+      fillStroke(c, '#bae6fd', '#1e3a5f', 4);
+
+      // Highlight snow facets
+      c.beginPath();
+      c.moveTo(-55, -135); c.lineTo(-18, -75); c.lineTo(22, -165); c.lineTo(12, 110); c.lineTo(-82, 110); c.closePath();
+      c.fillStyle = '#eff8ff'; c.fill();
+      c.beginPath();
+      c.moveTo(22, -165); c.lineTo(78, -60); c.lineTo(44, 110); c.lineTo(12, 110); c.closePath();
+      c.fillStyle = '#7dd3fc'; c.fill();
+      c.restore();
+    }
+
+    // 1912 Cartoon Characters (Passenger, Lady, Captain, Lookout)
+    function drawChar1912(c, type, emotion, pose, x, y, scale, globalT) {
+      c.save();
+      let oy = Math.sin(globalT * 3 + x * 0.02) * 3;
+      if (pose === 'wave') oy += Math.sin(globalT * 6) * 2;
+      c.translate(x, y + oy);
+      c.scale(scale, scale);
+
+      const pals = {
+        captain: { coat: '#1e293b', trim: '#facc15', skin: '#f2c6a0', beard: '#e5e7eb' },
+        gentleman: { coat: '#4a3525', trim: '#d6c5a3', skin: '#efc098', beard: '' },
+        lady: { coat: '#be123c', trim: '#fef3c7', skin: '#f5ccb0', beard: '' },
+        lookout: { coat: '#1d3557', trim: '#94a3b8', skin: '#e8b892', beard: '' }
+      };
+      const pal = pals[type] || pals.gentleman;
+
+      // Torso (rounded shoulders before arms)
+      c.beginPath();
+      c.moveTo(-30, -38); c.quadraticCurveTo(-42, -38, -42, -20);
+      c.lineTo(-44, 62); c.lineTo(44, 62);
+      c.lineTo(42, -20); c.quadraticCurveTo(42, -38, 30, -38); c.closePath();
+      fillStroke(c, pal.coat, INK, 3.5);
+
+      if (type === 'captain') {
+        c.fillStyle = '#f8fafc'; c.fillRect(-10, -36, 20, 42);
+        c.fillStyle = '#facc15';
+        c.beginPath(); c.ellipse(-34, -32, 11, 6, -0.15, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2);
+        c.beginPath(); c.ellipse(34, -32, 11, 6, 0.15, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2);
+      } else {
+        c.fillStyle = pal.trim; c.strokeStyle = INK; c.lineWidth = 2.4;
+        c.fillRect(-10, -36, 20, 96); c.strokeRect(-10, -36, 20, 96);
+      }
+
+      // Arms
+      const rWave = pose === 'wave' ? -2.2 + Math.sin(globalT * 9) * 0.35 : pose === 'binoculars' ? -1.45 : -0.25;
+      c.save(); c.translate(-36, -24); c.rotate(pose === 'binoculars' ? 1.45 : 0.25);
+      roundRect(c, -9, -3, 18, 48, 8); fillStroke(c, pal.coat, INK, 3);
+      c.beginPath(); c.arc(0, 46, 9, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 2.8);
+      c.restore();
+
+      c.save(); c.translate(36, -24); c.rotate(rWave);
+      roundRect(c, -9, -3, 18, 48, 8); fillStroke(c, pal.coat, INK, 3);
+      c.beginPath(); c.arc(0, 46, 9, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 2.8);
+      c.restore();
+
+      // Head & ears
+      c.beginPath(); c.arc(-40, -84, 8.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3);
+      c.beginPath(); c.arc(40, -84, 8.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3);
+      c.beginPath(); c.ellipse(0, -86, 40, 38, 0, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.6);
+
+      // Captain beard
+      if (type === 'captain') {
+        c.beginPath(); c.moveTo(-36, -74); c.quadraticCurveTo(0, -34, 36, -74);
+        c.quadraticCurveTo(22, -56, 0, -54); c.quadraticCurveTo(-22, -56, -36, -74); c.closePath();
+        fillStroke(c, pal.beard, INK, 3);
+      }
+
+      // 1912 Hats
+      if (type === 'captain') {
+        roundRect(c, -40, -138, 80, 26, 8); fillStroke(c, '#1e293b', INK, 3.2);
+        roundRect(c, -44, -118, 88, 10, 4); fillStroke(c, '#0f172a', INK, 3);
+        c.beginPath(); c.arc(0, -126, 7, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 2);
+      } else if (type === 'gentleman') {
+        c.beginPath(); c.arc(0, -114, 34, Math.PI, 0, false); fillStroke(c, '#1f2430', INK, 3.2);
+        roundRect(c, -44, -118, 88, 10, 5); fillStroke(c, '#1f2430', INK, 3);
+      } else if (type === 'lady') {
+        c.beginPath(); c.ellipse(0, -118, 56, 16, -0.06, 0, Math.PI * 2); fillStroke(c, '#fef3c7', INK, 3.2);
+        c.beginPath(); c.arc(0, -122, 26, Math.PI, 0, false); fillStroke(c, '#f43f5e', INK, 3);
+      } else {
+        roundRect(c, -36, -126, 72, 22, 8); fillStroke(c, '#0f172a', INK, 3);
+      }
+
+      // Eyes
+      const blink = Math.sin(globalT * 2.2 + x) > 0.96;
+      if (blink) {
+        c.strokeStyle = INK; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(-20, -86); c.lineTo(-7, -86); c.moveTo(7, -86); c.lineTo(20, -86); c.stroke();
+      } else {
+        const er = emotion === 'shocked' ? 9.5 : 8;
+        c.beginPath(); c.arc(-13, -86, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.6);
+        c.beginPath(); c.arc(13, -86, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.6);
+        c.fillStyle = INK;
+        c.beginPath(); c.arc(-13, -86, emotion === 'shocked' ? 2.8 : 3.6, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(13, -86, emotion === 'shocked' ? 2.8 : 3.6, 0, Math.PI * 2); c.fill();
+      }
+
+      // Eyebrows & mouth
+      c.strokeStyle = INK; c.lineWidth = 3.2; c.lineCap = 'round';
+      if (emotion === 'shocked') {
+        c.beginPath(); c.moveTo(-22, -104); c.lineTo(-6, -104); c.moveTo(6, -104); c.lineTo(22, -104); c.stroke();
+        c.beginPath(); c.ellipse(0, -64, 7.5, 9, 0, 0, Math.PI * 2); fillStroke(c, '#591616', INK, 2.4);
+      } else if (emotion === 'worried') {
+        c.beginPath(); c.moveTo(-22, -96); c.lineTo(-6, -102); c.moveTo(22, -96); c.lineTo(6, -102); c.stroke();
+        c.beginPath(); c.moveTo(-11, -60); c.quadraticCurveTo(0, -68, 11, -60); c.stroke();
+      } else {
+        c.beginPath(); c.moveTo(-20, -100); c.lineTo(-6, -100); c.moveTo(6, -100); c.lineTo(20, -100); c.stroke();
+        c.beginPath(); c.moveTo(-11, -64); c.quadraticCurveTo(0, -56, 11, -64); c.stroke();
+      }
+
+      c.restore();
+    }
+
+    // =========================================================================
+    // 12 DYNAMIC 9:16 VERTICAL SCENES
+    // =========================================================================
+    function drawScene(c, scene, t, localT, progress) {
+      const bg = scene.bg;
+
+      if (bg === 'titanic_sail') {
+        const sky = c.createLinearGradient(0, 0, 0, 560);
+        sky.addColorStop(0, '#1d3557'); sky.addColorStop(0.55, '#e07a5f'); sky.addColorStop(1, '#f4d39c');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 560);
+        c.beginPath(); c.arc(270, 465, 92, 0, Math.PI * 2); c.fillStyle = 'rgba(255,244,185,0.75)'; c.fill();
+        drawWaves(c, 535, H, '#184e77', 'rgba(186,230,253,0.32)', t, 9);
+        drawTitanicShip(c, 270 + Math.sin(t * 0.7) * 14, 520 + Math.sin(t * 1.9) * 5, 1.02, Math.sin(t * 1.3) * 0.015, t);
+        drawWaves(c, 576, H, 'rgba(20,62,96,0.45)', 'rgba(224,242,254,0.4)', t + 1, 7);
+      } else if (bg === 'titanic_deck') {
+        const sky = c.createLinearGradient(0, 0, 0, 520);
+        sky.addColorStop(0, '#3b82f6'); sky.addColorStop(1, '#dbeafe');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 520);
+        // Sea & distant Southampton pier
+        drawWaves(c, 420, 620, '#1e6091', 'rgba(255,255,255,0.28)', t, 6);
+        // Background funnel offset cleanly to the right
+        c.save(); c.translate(390, 315); c.rotate(-0.12);
+        roundRect(c, -42, -175, 84, 215, 8); fillStroke(c, '#e0a94c', INK, 4);
+        roundRect(c, -42, -175, 84, 60, 6); fillStroke(c, '#18181b', INK, 4);
+        c.restore();
+        // Happy 1912 passengers waving behind deck railing!
+        drawChar1912(c, 'lady', 'happy', 'wave', 120, 525, 1.15, t);
+        drawChar1912(c, 'captain', 'happy', 'wave', 270, 515, 1.22, t);
+        drawChar1912(c, 'gentleman', 'happy', 'wave', 420, 525, 1.15, t);
+        // Ship wooden railing + white hull wall
+        c.fillStyle = '#f8fafc'; c.strokeStyle = INK; c.lineWidth = 4;
+        c.fillRect(0, 555, W, 405); c.beginPath(); c.moveTo(0, 555); c.lineTo(W, 555); c.stroke();
+        roundRect(c, -10, 515, W + 20, 18, 4); fillStroke(c, '#8c5d33', INK, 3.5);
+        for (let x = 35; x < W; x += 64) {
+          c.strokeStyle = '#5c3c24'; c.lineWidth = 6;
+          c.beginPath(); c.moveTo(x, 533); c.lineTo(x, 555); c.stroke();
+        }
+      } else if (bg === 'titanic_blueprint') {
+        c.fillStyle = '#0f2942'; c.fillRect(0, 0, W, H);
+        // Blueprint grid
+        c.strokeStyle = 'rgba(125,211,252,0.14)'; c.lineWidth = 1.5;
+        for (let gx = 0; gx < W; gx += 36) { c.beginPath(); c.moveTo(gx, 0); c.lineTo(gx, H); c.stroke(); }
+        for (let gy = 0; gy < H; gy += 36) { c.beginPath(); c.moveTo(0, gy); c.lineTo(W, gy); c.stroke(); }
+        drawTitanicShip(c, 270, 405, 0.96, 0, t, { smoke: false });
+        // Dimension callouts
+        c.strokeStyle = '#38bdf8'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(56, 495); c.lineTo(484, 495); c.stroke();
+        c.fillStyle = '#38bdf8'; c.font = '900 22px monospace'; c.textAlign = 'center';
+        c.fillText('882 FT · 46,000 TONS', 270, 530);
+        // Stat cards
+        [['2,200+', 'ON BOARD', 145], ['4', 'FUNNELS', 270], ['1912', 'LUXURY', 395]].forEach(([big, sub, sx]) => {
+          roundRect(c, sx - 55, 575, 110, 82, 10); fillStroke(c, 'rgba(15,41,66,0.9)', '#38bdf8', 3);
+          c.fillStyle = '#FFD60A'; c.font = '900 24px sans-serif'; c.fillText(big, sx, 610);
+          c.fillStyle = '#e0f2fe'; c.font = '700 12px sans-serif'; c.fillText(sub, sx, 638);
+        });
+      } else if (bg === 'atlantic_map') {
+        c.fillStyle = '#e5cf9e'; c.fillRect(0, 0, W, H);
+        c.save();
+        roundRect(c, 28, 120, W - 56, 560, 16); fillStroke(c, '#2d6a9f', INK, 5); c.clip();
+        drawWaves(c, 120, 680, '#2d6a9f', 'rgba(255,255,255,0.18)', t, 6);
+        // UK / Europe right side
+        c.beginPath(); c.moveTo(410, 120); c.lineTo(540, 120); c.lineTo(540, 560); c.quadraticCurveTo(420, 460, 390, 320); c.closePath();
+        fillStroke(c, '#d8c292', INK, 4);
+        // North America left side
+        c.beginPath(); c.moveTo(0, 120); c.lineTo(150, 120); c.quadraticCurveTo(185, 310, 95, 490); c.lineTo(0, 560); c.closePath();
+        fillStroke(c, '#d8c292', INK, 4);
+
+        // Voyage route!
+        c.strokeStyle = '#fde047'; c.lineWidth = 6; c.setLineDash([12, 8]);
+        c.beginPath(); c.moveTo(408, 305); c.quadraticCurveTo(270, 355, 118, 415); c.stroke();
+        c.setLineDash([]);
+        // Moving ship dot stopping at iceberg X!
+        const p = Math.min(0.62, progress * 0.72);
+        const sx = 408 + (118 - 408) * p;
+        const sy = 305 + (415 - 305) * p + Math.sin(p * Math.PI) * 20;
+        c.beginPath(); c.arc(sx, sy, 10, 0, Math.PI * 2); fillStroke(c, '#ffffff', INK, 3);
+        // Red X iceberg site
+        c.fillStyle = '#ef4444'; c.font = '900 28px sans-serif'; c.textAlign = 'center';
+        c.fillText('✖', 238, 368);
+        c.font = '900 13px sans-serif';
+        roundRect(c, 344, 266, 128, 24, 6); fillStroke(c, 'rgba(15,23,42,0.86)', '#FFD60A', 2);
+        c.fillStyle = '#fef08a'; c.fillText('SOUTHAMPTON', 408, 282);
+        roundRect(c, 48, 428, 108, 24, 6); fillStroke(c, 'rgba(15,23,42,0.86)', '#FFD60A', 2);
+        c.fillStyle = '#fef08a'; c.fillText('NEW YORK', 102, 444);
+        c.restore();
+      } else if (bg === 'titanic_night_deck') {
+        const sky = c.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#040914'); sky.addColorStop(0.65, '#0f1f3d'); sky.addColorStop(1, '#091529');
+        c.fillStyle = sky; c.fillRect(0, 0, W, H);
+        drawStars(c, 55, 420, t);
+        // Distant iceberg silhouette in darkness
+        drawIceberg(c, 370, 425, 0.55, t);
+        drawWaves(c, 485, H, '#071426', 'rgba(148,163,184,0.18)', t, 4);
+        // Crow's nest lookout!
+        roundRect(c, 165, 510, 210, 120, 18); fillStroke(c, '#5c3c24', INK, 4);
+        drawChar1912(c, 'lookout', 'shocked', 'binoculars', 270, 495, 1.32, t);
+      } else if (bg === 'iceberg_collision') {
+        const sky = c.createLinearGradient(0, 0, 0, 540);
+        sky.addColorStop(0, '#040a16'); sky.addColorStop(1, '#152b4d');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 540);
+        drawStars(c, 45, 360, t);
+        drawIceberg(c, 385, 435, 1.18, t);
+        drawWaves(c, 520, H, '#0a1f36', 'rgba(186,230,253,0.28)', t, 8);
+        drawTitanicShip(c, 195 + Math.min(45, localT * 12), 515, 0.88, -0.04, t);
+        // Impact flash & ice spray!
+        if (localT < 2.5) {
+          c.fillStyle = 'rgba(224,242,254,0.85)';
+          for (let i = 0; i < 10; i++) {
+            const a = i * 0.6 + t;
+            c.beginPath(); c.arc(320 + Math.cos(a) * 32, 505 - Math.abs(Math.sin(a)) * 45, 7, 0, Math.PI * 2); c.fill();
+          }
+        }
+        drawWaves(c, 560, H, 'rgba(7,25,44,0.5)', 'rgba(224,242,254,0.35)', t + 1, 7);
+      } else if (bg === 'flooding_hull') {
+        c.fillStyle = '#07111f'; c.fillRect(0, 0, W, H);
+        // Cutaway Titanic hull cross-section
+        roundRect(c, 40, 290, 460, 275, 14); fillStroke(c, '#1e293b', '#94a3b8', 5);
+        // Watertight bulkheads
+        for (let bx = 130; bx <= 410; bx += 92) {
+          c.strokeStyle = '#cbd5e1'; c.lineWidth = 4;
+          c.beginPath(); c.moveTo(bx, 310); c.lineTo(bx, 560); c.stroke();
+        }
+        // Rising water level across compartments!
+        const lvl = Math.min(1, 0.25 + progress * 0.65);
+        c.save(); roundRect(c, 44, 294, 452, 267, 10); c.clip();
+        c.fillStyle = 'rgba(14, 116, 144, 0.85)';
+        c.fillRect(40, 560 - lvl * 230, 320, lvl * 230 + 10);
+        c.fillStyle = 'rgba(56, 189, 248, 0.55)';
+        c.fillRect(40, 560 - lvl * 230 - 8, 320, 14);
+        c.restore();
+        // Red hull alarm label
+        c.fillStyle = Math.sin(t * 9) > 0 ? '#ef4444' : '#f87171';
+        c.font = '900 22px sans-serif'; c.textAlign = 'center';
+        c.fillText('⚠ COMPARTMENTS FLOODING', 270, 245);
+      } else if (bg === 'distress_rockets') {
+        const sky = c.createLinearGradient(0, 0, 0, 550);
+        sky.addColorStop(0, '#040812'); sky.addColorStop(1, '#122442');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 550);
+        drawStars(c, 50, 380, t);
+        // SOS distress rocket bursts!
+        [[145, 220, '#facc15', 0], [385, 195, '#f87171', 0.9], [275, 145, '#fde047', 1.8]].forEach(([rx, ry, col, ph]) => {
+          const p = (t * 0.8 + ph) % 1.6;
+          if (p < 1) {
+            c.save(); c.globalAlpha = 1 - p;
+            for (let k = 0; k < 12; k++) {
+              const a = (k * Math.PI * 2) / 12;
+              c.fillStyle = col;
+              c.beginPath(); c.arc(rx + Math.cos(a) * p * 72, ry + Math.sin(a) * p * 72, 4, 0, Math.PI * 2); c.fill();
+            }
+            c.restore();
+          }
+        });
+        drawWaves(c, 535, H, '#08182b', 'rgba(148,163,184,0.22)', t, 7);
+        drawTitanicShip(c, 270, 525, 0.94, 0.24, t, { smoke: false });
+        drawWaves(c, 565, H, 'rgba(5,16,30,0.58)', 'rgba(186,230,253,0.25)', t + 1, 6);
+      } else if (bg === 'lifeboats') {
+        const sky = c.createLinearGradient(0, 0, 0, 520);
+        sky.addColorStop(0, '#050914'); sky.addColorStop(1, '#172a46');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 520);
+        drawStars(c, 50, 350, t);
+        // Distant sinking Titanic silhouette clearly visible above lifeboat
+        drawTitanicShip(c, 270, 395, 0.56, 0.42, t, { smoke: false });
+        drawWaves(c, 435, H, '#091b2e', 'rgba(148,163,184,0.25)', t, 7);
+        // Foreground wooden lifeboat with tiny survivors + lantern
+        c.save(); c.translate(270, 575 + Math.sin(t * 2) * 5);
+        drawChar1912(c, 'lady', 'worried', 'idle', -55, -24, 0.62, t);
+        drawChar1912(c, 'gentleman', 'worried', 'idle', 5, -24, 0.62, t);
+        drawChar1912(c, 'lookout', 'worried', 'idle', 60, -24, 0.62, t);
+        c.beginPath(); c.moveTo(-115, -6); c.lineTo(115, -6); c.lineTo(90, 36); c.lineTo(-90, 36); c.closePath();
+        fillStroke(c, '#6b4226', INK, 3.6);
+        c.restore();
+      } else if (bg === 'sinking_final') {
+        const sky = c.createLinearGradient(0, 0, 0, 540);
+        sky.addColorStop(0, '#03060d'); sky.addColorStop(1, '#0d1d38');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 540);
+        drawStars(c, 65, 420, t);
+        drawWaves(c, 515, H, '#071426', 'rgba(148,163,184,0.22)', t, 8);
+        // Titanic steeply descending beneath the waves!
+        drawTitanicShip(c, 270, 495 + progress * 95, 0.92, 0.72 + progress * 0.25, t, { smoke: false, lights: progress < 0.7 });
+        drawWaves(c, 520, H, '#061220', 'rgba(224,242,254,0.36)', t + 1.5, 9);
+      } else if (bg === 'newspaper_shock') {
+        c.fillStyle = '#1f2937'; c.fillRect(0, 0, W, H);
+        // Vintage 1912 newspaper page!
+        c.save(); c.translate(270, 415); c.rotate(Math.sin(t * 0.6) * 0.025);
+        roundRect(c, -210, -255, 420, 490, 8); fillStroke(c, '#f1e7cf', INK, 5);
+        c.fillStyle = '#111827'; c.font = '900 26px serif'; c.textAlign = 'center';
+        c.fillText('THE DAILY CHRONICLE', 0, -205);
+        c.strokeStyle = '#111827'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(-185, -188); c.lineTo(185, -188); c.stroke();
+        c.fillStyle = '#991b1b'; c.font = '900 44px "Arial Black", sans-serif';
+        c.fillText('TITANIC', 0, -130);
+        c.fillText('SINKS!', 0, -82);
+        c.fillStyle = '#111827'; c.font = '800 20px sans-serif';
+        c.fillText('OVER 1,500 LOST AT SEA', 0, -35);
+        // Mini ship illustration box
+        roundRect(c, -165, -10, 330, 155, 6); fillStroke(c, '#1e3a5f', INK, 3);
+        drawTitanicShip(c, 0, 75, 0.56, 0.35, t, { smoke: false });
+        // Text lines
+        c.fillStyle = '#6b7280';
+        for (let ly = 165; ly <= 215; ly += 16) c.fillRect(-165, ly, 330, 7);
+        c.restore();
+      } else if (bg === 'ocean_wreck') {
+        const sea = c.createLinearGradient(0, 0, 0, H);
+        sea.addColorStop(0, '#04121f'); sea.addColorStop(0.55, '#092a3d'); sea.addColorStop(1, '#04101a');
+        c.fillStyle = sea; c.fillRect(0, 0, W, H);
+        // Submersible spotlight beams sweeping over wreck!
+        c.fillStyle = 'rgba(186, 230, 253, 0.14)';
+        c.beginPath(); c.moveTo(90, 120); c.lineTo(180 + Math.sin(t) * 60, 620); c.lineTo(420 + Math.sin(t) * 60, 620); c.closePath(); c.fill();
+        // Sandy ocean floor
+        c.beginPath(); c.moveTo(0, 560); c.quadraticCurveTo(270, 520, W, 565); c.lineTo(W, H); c.lineTo(0, H); c.closePath();
+        fillStroke(c, '#0f2836', '#06151e', 3);
+        // Resting Titanic wreck
+        drawTitanicShip(c, 270, 525, 0.94, 0.06, t, { wreck: true });
+      }
+    }
+
+    function drawFx(c, fx, t) {
+      if (!fx || fx === 'none') return;
+      c.save();
+      if (fx === 'snow' || fx === 'marine') {
+        particles.forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.7 + p.phase) * 0.03) % 1 + 1) % 1 * W;
+          const y = ((p.y + t * p.speed * (fx === 'marine' ? 0.35 : 1.1)) % 1) * H;
+          c.fillStyle = fx === 'marine' ? 'rgba(186,230,253,0.45)' : 'rgba(240,248,255,0.85)';
+          c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'sparkles') {
+        particles.slice(0, 20).forEach((p) => {
+          drawSparkle(c, p.x * W, p.y * 540, 4 + Math.abs(Math.sin(t * 2 + p.phase)) * 6, 'rgba(255,230,140,0.75)');
+        });
+      } else if (fx === 'embers') {
+        particles.slice(0, 32).forEach((p, i) => {
+          const x = ((p.x + Math.sin(t + p.phase) * 0.04) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 1.4) % 1 + 1) % 1 * H;
+          c.fillStyle = i % 2 === 0 ? 'rgba(251,146,60,0.85)' : 'rgba(253,224,71,0.85)';
+          c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'dust') {
+        particles.slice(0, 30).forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.4 + p.phase) * 0.03) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 0.3) % 1 + 1) % 1 * H;
+          c.fillStyle = 'rgba(255,244,210,0.32)'; c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      }
+      c.restore();
+    }
+
+    function drawTopBadge(c, banner) {
+      if (!banner) return;
+      c.save();
+      roundRect(c, 150, 44, 240, 42, 21);
+      c.fillStyle = 'rgba(10, 16, 30, 0.78)'; c.fill();
+      c.strokeStyle = '#FFD60A'; c.lineWidth = 2.6; c.stroke();
+      c.fillStyle = '#FFD60A'; c.font = '900 18px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(banner.toUpperCase(), 270, 66);
+      c.restore();
+    }
+
+    function drawWatermark(c) {
+      c.save();
+      const x = 270, y = 875;
+      if (logoReady && logoImg) {
+        c.globalAlpha = 0.88;
+        c.drawImage(logoImg, x - 62, y - 24, 48, 48);
+      }
+      c.globalAlpha = 0.85;
+      roundRect(c, x - 6, y - 14, 92, 28, 8);
+      c.fillStyle = 'rgba(0,0,0,0.58)'; c.fill();
+      c.fillStyle = '#FFD60A'; c.font = '800 12px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('LifeTales3D', x + 40, y);
+      c.restore();
+    }
+
+    function drawSyncedCaptions(c, scene, localT, dur) {
+      const text = (scene.caption || '').trim();
+      if (!text) return;
+      const wb = Array.isArray(scene.wordTimings) && scene.wordTimings.length ? scene.wordTimings : null;
+      const words = text.split(/\s+/);
+      let activeIdx = 0;
+      if (wb) {
+        const vt = localT - 0.15;
+        let found = 0;
+        for (let i = 0; i < wb.length; i++) if (vt >= wb[i][0]) found = i;
+        activeIdx = Math.min(words.length - 1, Math.round((found / Math.max(1, wb.length - 1)) * (words.length - 1)));
+      } else {
+        activeIdx = Math.min(words.length - 1, Math.floor((localT / Math.max(0.1, dur)) * words.length));
+      }
+
+      const chunkSize = 3;
+      const cs = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(cs, cs + chunkSize);
+
+      c.save();
+      const fs = chunk.join(' ').length > 18 ? 38 : 44;
+      c.font = `900 ${fs}px "Arial Black", Impact, sans-serif`;
+      c.textBaseline = 'middle';
+      const gap = 18;
+      const widths = chunk.map((w) => c.measureText(w.toUpperCase()).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+      const cy = 755;
+
+      if (totalW > 455 && chunk.length > 1) {
+        const half = Math.ceil(chunk.length / 2);
+        const lines = [
+          { words: chunk.slice(0, half), startIdx: cs, y: cy - 26 },
+          { words: chunk.slice(half), startIdx: cs + half, y: cy + 26 }
+        ];
+        const maxW = Math.max(...lines.map((ln) => ln.words.map((w) => c.measureText(w.toUpperCase()).width).reduce((a, b) => a + b, 0) + gap * (ln.words.length - 1)));
+        const pw = Math.min(496, maxW + 40);
+        roundRect(c, 270 - pw / 2, cy - 58, pw, 116, 18);
+        c.fillStyle = 'rgba(0,0,0,0.48)'; c.fill();
+        lines.forEach((ln) => {
+          const arr = ln.words.map((w) => c.measureText(w.toUpperCase()).width);
+          const ltW = arr.reduce((a, b) => a + b, 0) + gap * (ln.words.length - 1);
+          let cx = 270 - ltW / 2;
+          ln.words.forEach((wd, i) => {
+            drawWord(c, wd.toUpperCase(), cx + arr[i] / 2, ln.y, (ln.startIdx + i) === activeIdx);
+            cx += arr[i] + gap;
+          });
+        });
+      } else {
+        const pw = Math.min(496, totalW + 40);
+        roundRect(c, 270 - pw / 2, cy - 38, pw, 76, 16);
+        c.fillStyle = 'rgba(0,0,0,0.48)'; c.fill();
+        let cx = 270 - totalW / 2;
+        chunk.forEach((wd, i) => {
+          drawWord(c, wd.toUpperCase(), cx + widths[i] / 2, cy, (cs + i) === activeIdx);
+          cx += widths[i] + gap;
+        });
+      }
+      c.restore();
+    }
+
+    function drawWord(c, up, cx, cy, isAct) {
+      c.save(); c.translate(cx, cy);
+      if (isAct) c.scale(1.1, 1.1);
+      c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 9; c.strokeStyle = '#080808';
+      c.strokeText(up, 0, 0);
+      c.fillStyle = isAct ? '#FFD60A' : '#FFFFFF';
+      c.fillText(up, 0, 0);
+      c.restore();
+    }
+
+    function getSceneAt(t) {
+      let acc = 0;
+      for (let i = 0; i < project.scenes.length; i++) {
+        const d = Math.max(2, Number(project.scenes[i].duration) || 5);
+        if (t < acc + d || i === project.scenes.length - 1) {
+          const lt = Math.max(0, Math.min(d, t - acc));
+          return { index: i, scene: project.scenes[i], localT: lt, dur: d, progress: lt / d };
+        }
+        acc += d;
+      }
+      return { index: 0, scene: project.scenes[0], localT: 0, dur: 5, progress: 0 };
+    }
+
+    function renderFrame(t) {
+      const { scene, localT, dur, progress } = getSceneAt(t);
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      let camS = 1, camX = 0, camY = 0;
+      if (scene.camera === 'zoomIn') camS = 1 + progress * 0.08;
+      else if (scene.camera === 'zoomOut') camS = 1.09 - progress * 0.09;
+      else if (scene.camera === 'panRight') { camS = 1.06; camX = -14 + progress * 28; }
+      else if (scene.camera === 'panLeft') { camS = 1.06; camX = 14 - progress * 28; }
+      else if (scene.camera === 'shake') {
+        camS = 1.05;
+        const dec = Math.max(0.25, 1 - progress * 0.7);
+        camX = Math.sin(t * 46) * 7 * dec;
+        camY = Math.cos(t * 38) * 5 * dec;
+      }
+
+      ctx.save();
+      ctx.translate(W / 2 + camX, H / 2 + camY);
+      ctx.scale(camS, camS);
+      ctx.translate(-W / 2, -H / 2);
+      drawScene(ctx, scene, t, localT, progress);
+      drawFx(ctx, scene.fx, t);
+      ctx.restore();
+
+      const vig = ctx.createRadialGradient(270, 480, 210, 270, 480, 580);
+      vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+      ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+
+      if (localT < 0.22) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - localT / 0.22) * 0.38})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      drawTopBadge(ctx, scene.banner);
+      drawSyncedCaptions(ctx, scene, localT, dur);
+      drawWatermark(ctx);
+      ctx.restore();
+    }
+
+    function renderThumbnailDataUrl() {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      drawScene(ctx, { bg: 'iceberg_collision' }, 3.2, 1.5, 0.4);
+      drawFx(ctx, 'snow', 3.2);
+
+      const gr = ctx.createLinearGradient(0, 0, 0, 340);
+      gr.addColorStop(0, 'rgba(4,8,18,0.86)'); gr.addColorStop(1, 'rgba(4,8,18,0)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, 340);
+
+      ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 10; ctx.strokeStyle = '#070707';
+      ctx.font = '900 48px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('THE UNSINKABLE', 270, 118); ctx.fillStyle = '#FFFFFF'; ctx.fillText('THE UNSINKABLE', 270, 118);
+      ctx.strokeText('SHIP…', 270, 174); ctx.fillStyle = '#FFFFFF'; ctx.fillText('SHIP…', 270, 174);
+      ctx.font = '900 76px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('SANK!', 270, 260); ctx.fillStyle = '#FFD60A'; ctx.fillText('SANK!', 270, 260);
+
+      roundRect(ctx, 150, 745, 240, 50, 12); fillStroke(ctx, '#991b1b', '#FFD60A', 3.5);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '900 22px sans-serif';
+      ctx.fillText('APRIL 14, 1912', 270, 778);
+      drawWatermark(ctx);
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    window.__DOC_STUDIO__ = {
+      setProject: (p) => { project = p; },
+      setLogoDataUrl: (url) => new Promise((resolve) => {
+        logoImg = new Image();
+        logoImg.onload = () => { logoReady = true; resolve(true); };
+        logoImg.onerror = () => resolve(false);
+        logoImg.src = url;
+      }),
+      setSize: (w, h) => { canvas.width = w; canvas.height = h; },
+      getTotalDuration: () => project.scenes.reduce((a, s) => a + Math.max(2, Number(s.duration) || 5), 0),
+      renderFrameToDataUrl: (t, q = 0.88) => { renderFrame(t); return canvas.toDataURL('image/jpeg', q); },
+      renderThumbnailDataUrl: () => renderThumbnailDataUrl()
+    };
+  })();
+  </script>
+</body>
+</html>
