@@ -1,0 +1,105 @@
+{
+  "title": "The Lost City of Atlantis – The Greatest Mystery of the Ancient World",
+  "channel": "LifeTales3D",
+  "handle": "@LifeTales3D-v6n",
+  "voice": "en-US-ChristopherNeural",
+  "rate": "-4%",
+  "scenes": [
+    {
+      "bg": "atlantis_golden",
+      "banner": "LOST CITY",
+      "camera": "zoomIn",
+      "fx": "sparkles",
+      "sfx": "boom",
+      "caption": "Thousands of years ago, a legendary tale spoke of a magnificent island civilization called Atlantis."
+    },
+    {
+      "bg": "plato_study",
+      "banner": "PLATO · 360 BC",
+      "camera": "panRight",
+      "fx": "sunrays",
+      "sfx": "whoosh",
+      "caption": "The ancient Greek philosopher Plato described Atlantis as a dazzling kingdom rising from the open sea."
+    },
+    {
+      "bg": "atlantis_rings",
+      "banner": "3 WATER RINGS",
+      "camera": "zoomIn",
+      "fx": "dust",
+      "sfx": "none",
+      "caption": "According to his writings, the city featured giant circular canals, towering bridges, and grand harbor walls."
+    },
+    {
+      "bg": "atlantis_tech",
+      "banner": "ADVANCED EMPIRE",
+      "camera": "panLeft",
+      "fx": "sunrays",
+      "sfx": "whoosh",
+      "caption": "Its people were described as extraordinarily skilled, famous for impressive engineering, temples, and ships."
+    },
+    {
+      "bg": "atlantis_wealth",
+      "banner": "GOLDEN WEALTH",
+      "camera": "zoomIn",
+      "fx": "sparkles",
+      "sfx": "none",
+      "caption": "Adorned with gleaming gold, glowing metals, and priceless treasures, Atlantis ruled with immense wealth and power."
+    },
+    {
+      "bg": "greed_corruption",
+      "banner": "GREED & PRIDE",
+      "camera": "zoomIn",
+      "fx": "embers",
+      "sfx": "boom",
+      "caption": "But according to Plato's story, the proud rulers eventually grew corrupted by endless greed and ambition."
+    },
+    {
+      "bg": "earthquake_storm",
+      "banner": "CATASTROPHE",
+      "camera": "shake",
+      "fx": "embers",
+      "sfx": "boom",
+      "caption": "Then came a terrible catastrophe. Violent earthquakes shattered the marble temples as dark storms tore across the sky."
+    },
+    {
+      "bg": "tsunami_sinking",
+      "banner": "1 DAY & NIGHT",
+      "camera": "zoomOut",
+      "fx": "rain",
+      "sfx": "boom",
+      "caption": "Massive floods swallowed the entire island, causing Atlantis to vanish beneath the waves in a single day and night."
+    },
+    {
+      "bg": "search_map",
+      "banner": "WHERE WAS IT?",
+      "camera": "panRight",
+      "fx": "dust",
+      "sfx": "whoosh",
+      "caption": "For centuries, explorers and historians have searched across oceans and seas, wondering if Atlantis truly existed."
+    },
+    {
+      "bg": "thera_volcano",
+      "banner": "THERA ERUPTION",
+      "camera": "shake",
+      "fx": "embers",
+      "sfx": "boom",
+      "caption": "Some link the legend to real ancient disasters, like the giant volcanic eruption of Thera that shook the Minoan world."
+    },
+    {
+      "bg": "philosopher_lesson",
+      "banner": "FACT OR MYTH?",
+      "camera": "zoomIn",
+      "fx": "sparkles",
+      "sfx": "whoosh",
+      "caption": "Others say Plato invented Atlantis purely as a warning about power and pride—and no proven ruins have ever been found."
+    },
+    {
+      "bg": "underwater_ruins",
+      "banner": "GREATEST MYSTERY",
+      "camera": "zoomIn",
+      "fx": "marine",
+      "sfx": "boom",
+      "caption": "Was Atlantis a real civilization lost beneath the ocean, or simply one of the greatest stories ever told?"
+    }
+  ]
+}

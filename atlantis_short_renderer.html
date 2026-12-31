@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>The Lost City of Atlantis — 9:16 2D Short Renderer</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #050b16; overflow: hidden; }
+    canvas { display: block; height: 100vh; width: auto; margin: 0 auto; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    const W = 540;
+    const H = 960;
+    const INK = '#15100d';
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    let project = { title: 'The Lost City of Atlantis', channel: 'LifeTales3D', scenes: [] };
+    let logoImg = null;
+    let logoReady = false;
+
+    const particles = Array.from({ length: 80 }, (_, i) => ({
+      x: ((i * 73.13) % 100) / 100,
+      y: ((i * 41.77) % 100) / 100,
+      r: 1.4 + (i % 5) * 0.85,
+      speed: 0.045 + (i % 7) * 0.015,
+      phase: i * 1.23
+    }));
+
+    function fillStroke(c, fill, stroke = INK, lw = 3.2) {
+      c.fillStyle = fill;
+      c.fill();
+      if (stroke && lw > 0) {
+        c.strokeStyle = stroke;
+        c.lineWidth = lw;
+        c.lineJoin = 'round';
+        c.lineCap = 'round';
+        c.stroke();
+      }
+    }
+
+    function roundRect(c, x, y, w, h, r) {
+      const rr = Math.min(r, w / 2, h / 2);
+      c.beginPath();
+      c.moveTo(x + rr, y);
+      c.lineTo(x + w - rr, y);
+      c.quadraticCurveTo(x + w, y, x + w, y + rr);
+      c.lineTo(x + w, y + h - rr);
+      c.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+      c.lineTo(x + rr, y + h);
+      c.quadraticCurveTo(x, y + h, x, y + h - rr);
+      c.lineTo(x, y + rr);
+      c.quadraticCurveTo(x, y, x + rr, y);
+      c.closePath();
+    }
+
+    function drawSparkle(c, x, y, r, col = '#fef08a') {
+      c.save(); c.translate(x, y); c.fillStyle = col;
+      c.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const rad = i % 2 === 0 ? r : r * 0.25;
+        if (i === 0) c.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else c.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      c.closePath(); c.fill(); c.restore();
+    }
+
+    function drawStars(c, count, maxY, t) {
+      for (let i = 0; i < count; i++) {
+        const sx = (i * 97.3) % W;
+        const sy = (i * 53.7) % maxY;
+        const tw = 0.4 + 0.6 * Math.sin(t * 2.5 + i * 1.7);
+        c.fillStyle = `rgba(255,250,225,${tw})`;
+        c.beginPath(); c.arc(sx, sy, i % 3 === 0 ? 2.1 : 1.2, 0, Math.PI * 2); c.fill();
+      }
+    }
+
+    function drawWaves(c, startY, endY, baseCol, lineCol, t, amp = 7) {
+      c.fillStyle = baseCol;
+      c.fillRect(0, startY, W, endY - startY);
+      c.strokeStyle = lineCol;
+      c.lineWidth = 2.4;
+      for (let y = startY + 18; y < endY; y += 26) {
+        const shift = Math.sin(t * 1.7 + y * 0.05) * 16;
+        c.beginPath();
+        c.moveTo(-24 + shift, y);
+        for (let x = 0; x <= W + 80; x += 80) {
+          c.quadraticCurveTo(x + 20 + shift, y - amp, x + 40 + shift, y);
+          c.quadraticCurveTo(x + 60 + shift, y + amp, x + 80 + shift, y);
+        }
+        c.stroke();
+      }
+    }
+
+    function drawClassicalTemple(c, cx, baseY, w, h, col = '#f4efe2', roofCol = '#eab308', cols = 4) {
+      // Base steps
+      roundRect(c, cx - w * 0.56, baseY - 12, w * 1.12, 14, 3); fillStroke(c, '#d6ccb4', INK, 3);
+      // Inner shadow backing
+      c.beginPath(); c.rect(cx - w * 0.44, baseY - h, w * 0.88, h - 12); fillStroke(c, '#263447', INK, 2.5);
+      // Marble columns
+      const span = w * 0.78;
+      for (let i = 0; i < cols; i++) {
+        const px = cx - span / 2 + (cols === 1 ? 0 : (span * i) / (cols - 1));
+        c.beginPath(); c.rect(px - 7, baseY - h, 14, h - 12); fillStroke(c, col, INK, 2.6);
+      }
+      // Architrave + Triangular pediment
+      c.beginPath(); c.rect(cx - w * 0.52, baseY - h - 14, w * 1.04, 16); fillStroke(c, col, INK, 3);
+      c.beginPath();
+      c.moveTo(cx - w * 0.58, baseY - h - 14);
+      c.lineTo(cx, baseY - h - 54);
+      c.lineTo(cx + w * 0.58, baseY - h - 14);
+      c.closePath();
+      fillStroke(c, roofCol, INK, 3.2);
+    }
+
+    function drawPillar(c, x, y, w, h, col = '#ebe3d0') {
+      c.beginPath(); c.rect(x, y, w, h); fillStroke(c, col, INK, 3.4);
+      c.strokeStyle = 'rgba(0,0,0,0.16)'; c.lineWidth = 2;
+      for (let i = 1; i <= 3; i++) {
+        const lx = x + (w * i) / 4;
+        c.beginPath(); c.moveTo(lx, y + 18); c.lineTo(lx, y + h - 20); c.stroke();
+      }
+      c.fillStyle = '#d8ceb7'; c.strokeStyle = INK; c.lineWidth = 3.2;
+      c.fillRect(x - 8, y, w + 16, 18); c.strokeRect(x - 8, y, w + 16, 18);
+      c.fillRect(x - 8, y + h - 20, w + 16, 20); c.strokeRect(x - 8, y + h - 20, w + 16, 20);
+    }
+
+    function drawGreekChar(c, type, emotion, pose, x, y, scale, globalT) {
+      c.save();
+      let oy = Math.sin(globalT * 2.8 + x * 0.02) * 3;
+      let ox = 0;
+      if (pose === 'shake') ox = Math.sin(globalT * 26) * 3;
+      c.translate(x + ox, y + oy);
+      c.scale(scale, scale);
+
+      const pals = {
+        plato: { robe: '#f4efe2', sash: '#0e7490', skin: '#efc098', hair: '#d1d5db' },
+        king: { robe: '#0f766e', sash: '#facc15', skin: '#e8b58c', hair: '#292524' },
+        citizen: { robe: '#1d4ed8', sash: '#e0f2fe', skin: '#e5b288', hair: '#4a3220' }
+      };
+      const pal = pals[type] || pals.citizen;
+
+      c.fillStyle = 'rgba(0,0,0,0.22)';
+      c.beginPath(); c.ellipse(0, 108, 38, 9, 0, 0, Math.PI * 2); c.fill();
+
+      // Legs
+      roundRect(c, -18, 52, 14, 44, 5); fillStroke(c, pal.skin, INK, 3);
+      roundRect(c, 4, 52, 14, 44, 5); fillStroke(c, pal.skin, INK, 3);
+      roundRect(c, -21, 88, 20, 14, 4); fillStroke(c, '#5c3c24', INK, 3);
+      roundRect(c, 1, 88, 20, 14, 4); fillStroke(c, '#5c3c24', INK, 3);
+
+      // Torso (rounded shoulders before arms)
+      c.beginPath();
+      c.moveTo(-30, -38); c.quadraticCurveTo(-42, -38, -42, -20);
+      c.lineTo(-46, 66); c.lineTo(46, 66);
+      c.lineTo(42, -20); c.quadraticCurveTo(42, -38, 30, -38); c.closePath();
+      fillStroke(c, pal.robe, INK, 3.5);
+
+      // Diagonal himation / royal sash
+      c.beginPath();
+      c.moveTo(-34, -36); c.lineTo(-10, -36); c.lineTo(40, 52); c.lineTo(20, 66);
+      c.closePath();
+      fillStroke(c, pal.sash, INK, 2.8);
+
+      // Arms
+      let lAng = 0.24, rAng = -0.24;
+      if (pose === 'scroll') { rAng = -0.75; }
+      else if (pose === 'command') { rAng = -1.15 + Math.sin(globalT * 3) * 0.08; }
+      else if (pose === 'greed') { lAng = -0.95; rAng = -1.05; }
+      else if (pose === 'wave') { rAng = -2.2 + Math.sin(globalT * 8) * 0.3; }
+      else if (pose === 'point') { rAng = -1.2; }
+
+      c.save(); c.translate(-36, -24); c.rotate(lAng);
+      roundRect(c, -9, -3, 18, 48, 8); fillStroke(c, pal.robe, INK, 3);
+      c.beginPath(); c.arc(0, 46, 9, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 2.8);
+      c.restore();
+
+      c.save(); c.translate(36, -24); c.rotate(rAng);
+      roundRect(c, -9, -3, 18, 48, 8); fillStroke(c, pal.robe, INK, 3);
+      c.beginPath(); c.arc(0, 46, 9, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 2.8);
+      if (pose === 'scroll') {
+        roundRect(c, -10, 42, 32, 16, 6); fillStroke(c, '#f5e6be', INK, 2.8);
+      } else if (type === 'king' && pose === 'command') {
+        // Upright golden Poseidon trident held cleanly at side
+        c.save();
+        c.translate(0, 46);
+        c.rotate(-rAng + 0.08);
+        c.strokeStyle = '#facc15'; c.lineWidth = 6; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(0, 26); c.lineTo(0, -88); c.stroke();
+        c.beginPath(); c.moveTo(-16, -68); c.lineTo(-16, -86); c.moveTo(16, -68); c.lineTo(16, -86);
+        c.moveTo(-16, -68); c.quadraticCurveTo(0, -52, 16, -68); c.stroke();
+        c.restore();
+      }
+      c.restore();
+
+      // Head & ears
+      c.beginPath(); c.arc(-40, -84, 8.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3);
+      c.beginPath(); c.arc(40, -84, 8.5, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3);
+      c.beginPath(); c.ellipse(0, -86, 40, 38, 0, 0, Math.PI * 2); fillStroke(c, pal.skin, INK, 3.6);
+
+      // Hair / Beard
+      if (type === 'plato') {
+        // Classic philosopher beard
+        c.beginPath(); c.moveTo(-36, -74); c.quadraticCurveTo(0, -32, 36, -74);
+        c.quadraticCurveTo(22, -56, 0, -54); c.quadraticCurveTo(-22, -56, -36, -74); c.closePath();
+        fillStroke(c, pal.hair, INK, 3);
+        c.beginPath(); c.arc(0, -104, 38, Math.PI * 1.1, Math.PI * 1.9, false); c.closePath(); fillStroke(c, pal.hair, INK, 3);
+      } else if (type === 'king') {
+        c.beginPath(); c.arc(0, -104, 39, Math.PI, 0, false); c.closePath(); fillStroke(c, pal.hair, INK, 3);
+        // Ornate Atlantean gold crown!
+        c.beginPath();
+        c.moveTo(-34, -116); c.lineTo(-30, -148); c.lineTo(-12, -132);
+        c.lineTo(0, -158); c.lineTo(12, -132); c.lineTo(30, -148); c.lineTo(34, -116);
+        c.closePath();
+        fillStroke(c, '#facc15', INK, 3.2);
+        c.beginPath(); c.arc(0, -128, 6.5, 0, Math.PI * 2); fillStroke(c, '#38bdf8', INK, 2);
+      } else {
+        c.beginPath(); c.arc(0, -104, 38, Math.PI, 0, false); c.closePath(); fillStroke(c, pal.hair, INK, 3);
+      }
+
+      // Eyes
+      const blink = Math.sin(globalT * 2.1 + x) > 0.965;
+      if (blink) {
+        c.strokeStyle = INK; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(-20, -86); c.lineTo(-7, -86); c.moveTo(7, -86); c.lineTo(20, -86); c.stroke();
+      } else {
+        const er = emotion === 'shocked' ? 9.5 : 8;
+        c.beginPath(); c.arc(-13, -86, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.6);
+        c.beginPath(); c.arc(13, -86, er, 0, Math.PI * 2); fillStroke(c, '#fff', INK, 2.6);
+        c.fillStyle = INK;
+        c.beginPath(); c.arc(-13, -86, emotion === 'shocked' ? 2.8 : 3.6, 0, Math.PI * 2); c.fill();
+        c.beginPath(); c.arc(13, -86, emotion === 'shocked' ? 2.8 : 3.6, 0, Math.PI * 2); c.fill();
+      }
+
+      // Eyebrows & mouth
+      c.strokeStyle = INK; c.lineWidth = 3.2; c.lineCap = 'round';
+      if (emotion === 'angry') {
+        c.beginPath(); c.moveTo(-22, -102); c.lineTo(-6, -94); c.moveTo(22, -102); c.lineTo(6, -94); c.stroke();
+        c.beginPath(); c.moveTo(-12, -58); c.quadraticCurveTo(0, -68, 12, -58); c.stroke();
+      } else if (emotion === 'shocked') {
+        c.beginPath(); c.moveTo(-22, -105); c.lineTo(-6, -105); c.moveTo(6, -105); c.lineTo(22, -105); c.stroke();
+        c.beginPath(); c.ellipse(0, -64, 7.5, 9, 0, 0, Math.PI * 2); fillStroke(c, '#591616', INK, 2.4);
+      } else if (emotion === 'worried') {
+        c.beginPath(); c.moveTo(-22, -96); c.lineTo(-6, -102); c.moveTo(22, -96); c.lineTo(6, -102); c.stroke();
+        c.beginPath(); c.moveTo(-11, -58); c.quadraticCurveTo(0, -66, 11, -58); c.stroke();
+      } else {
+        c.beginPath(); c.moveTo(-20, -100); c.lineTo(-6, -100); c.moveTo(6, -100); c.lineTo(20, -100); c.stroke();
+        c.beginPath(); c.moveTo(-11, -64); c.quadraticCurveTo(0, -56, 11, -64); c.stroke();
+      }
+      c.restore();
+    }
+
+    // =========================================================================
+    // 12 DYNAMIC 9:16 LOST CITY OF ATLANTIS SCENES
+    // =========================================================================
+    function drawScene(c, scene, t, localT, progress) {
+      const bg = scene.bg;
+
+      if (bg === 'atlantis_golden') {
+        const sky = c.createLinearGradient(0, 0, 0, 560);
+        sky.addColorStop(0, '#0ea5e9'); sky.addColorStop(0.55, '#bae6fd'); sky.addColorStop(1, '#fef3c7');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 560);
+        c.beginPath(); c.arc(270, 385, 118, 0, Math.PI * 2); c.fillStyle = 'rgba(254,240,138,0.68)'; c.fill();
+        drawWaves(c, 505, H, '#0284c7', 'rgba(224,242,254,0.34)', t, 8);
+        // Concentric circular island rings rising from the turquoise sea!
+        c.beginPath(); c.ellipse(270, 540, 238, 62, 0, 0, Math.PI * 2); fillStroke(c, '#d8c7a3', INK, 3.8);
+        c.beginPath(); c.ellipse(270, 535, 190, 46, 0, 0, Math.PI * 2); fillStroke(c, '#06b6d4', INK, 3);
+        c.beginPath(); c.ellipse(270, 530, 148, 36, 0, 0, Math.PI * 2); fillStroke(c, '#efe5cb', INK, 3.5);
+        // Central gleaming Temple of Poseidon + side towers
+        drawClassicalTemple(c, 270, 515, 150, 118, '#f8fafc', '#facc15', 6);
+        drawClassicalTemple(c, 128, 520, 74, 58, '#f4efe2', '#eab308', 3);
+        drawClassicalTemple(c, 412, 520, 74, 58, '#f4efe2', '#eab308', 3);
+        drawSparkle(c, 270, 315, 22 + Math.sin(t * 4) * 5, '#ffffff');
+      } else if (bg === 'plato_study') {
+        const g = c.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, '#38bdf8'); g.addColorStop(0.52, '#fef3c7'); g.addColorStop(1, '#d6c3a5');
+        c.fillStyle = g; c.fillRect(0, 0, W, H);
+        drawPillar(c, 42, 120, 56, 520);
+        drawPillar(c, 442, 120, 56, 520);
+        c.beginPath(); c.rect(0, 585, W, 375); fillStroke(c, '#c4a87e', INK, 4);
+        drawGreekChar(c, 'plato', 'happy', 'scroll', 270, 520, 1.32, t);
+      } else if (bg === 'atlantis_rings') {
+        c.fillStyle = '#0c2340'; c.fillRect(0, 0, W, H);
+        // Blueprint circular map of Atlantis!
+        [210, 172, 134, 96, 58].forEach((r, i) => {
+          c.beginPath(); c.arc(270, 410, r, 0, Math.PI * 2);
+          fillStroke(c, i % 2 === 0 ? '#0284c7' : '#e5d4a8', i === 4 ? '#facc15' : '#7dd3fc', 3.5);
+        });
+        // South canal connecting rings to the sea
+        c.fillStyle = '#0284c7'; c.fillRect(256, 466, 28, 175);
+        // Center golden temple marker
+        c.beginPath(); c.arc(270, 410, 22, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 3);
+        c.fillStyle = '#FFD60A'; c.font = '900 18px sans-serif'; c.textAlign = 'center';
+        c.fillText('CONCENTRIC WATER & LAND RINGS', 270, 155);
+      } else if (bg === 'atlantis_tech') {
+        const sky = c.createLinearGradient(0, 0, 0, 535);
+        sky.addColorStop(0, '#0284c7'); sky.addColorStop(1, '#e0f2fe');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 535);
+        // Aqueduct arches in background
+        c.fillStyle = '#e5dcc8'; c.strokeStyle = INK; c.lineWidth = 3;
+        c.fillRect(0, 310, W, 24); c.strokeRect(0, 310, W, 24);
+        for (let i = 0; i < 6; i++) {
+          c.beginPath(); c.rect(18 + i * 94, 334, 22, 185); fillStroke(c, '#e5dcc8', INK, 3);
+        }
+        drawClassicalTemple(c, 270, 515, 210, 115, '#f8fafc', '#06b6d4', 6);
+        c.beginPath(); c.rect(0, 515, W, 445); fillStroke(c, '#cbd5e1', INK, 4);
+        drawGreekChar(c, 'citizen', 'happy', 'wave', 155, 535, 1.08, t);
+        drawGreekChar(c, 'king', 'happy', 'command', 380, 525, 1.15, t);
+      } else if (bg === 'atlantis_wealth') {
+        const g = c.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, '#1e3a5f'); g.addColorStop(0.55, '#78350f'); g.addColorStop(1, '#291c0e');
+        c.fillStyle = g; c.fillRect(0, 0, W, H);
+        // Golden orichalcum pillars
+        drawPillar(c, 50, 120, 58, 520, '#eab308');
+        drawPillar(c, 432, 120, 58, 520, '#eab308');
+        c.beginPath(); c.rect(0, 560, W, 400); fillStroke(c, '#5c3c24', INK, 4);
+        // Piles of treasure & gold coins
+        [-125, 125].forEach((dx) => {
+          c.beginPath(); c.arc(270 + dx, 575, 48, Math.PI, 0, false); fillStroke(c, '#facc15', INK, 3.2);
+        });
+        drawGreekChar(c, 'king', 'happy', 'command', 270, 505, 1.32, t);
+      } else if (bg === 'greed_corruption') {
+        const sky = c.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, '#2e1065'); sky.addColorStop(0.55, '#7f1d1d'); sky.addColorStop(1, '#1c1917');
+        c.fillStyle = sky; c.fillRect(0, 0, W, H);
+        drawClassicalTemple(c, 270, 530, 240, 125, '#a8a29e', '#b45309', 6);
+        c.beginPath(); c.rect(0, 530, W, 430); fillStroke(c, '#3b2420', INK, 4);
+        drawGreekChar(c, 'king', 'angry', 'greed', 270, 505, 1.32, t);
+      } else if (bg === 'earthquake_storm') {
+        const sky = c.createLinearGradient(0, 0, 0, 540);
+        sky.addColorStop(0, '#09090b'); sky.addColorStop(0.6, '#451a03'); sky.addColorStop(1, '#7f1d1d');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 540);
+        // Lightning bolt flash!
+        if (Math.sin(t * 7) > 0.35) {
+          c.strokeStyle = '#fef08a'; c.lineWidth = 8; c.lineJoin = 'miter';
+          c.beginPath(); c.moveTo(310, 0); c.lineTo(255, 180); c.lineTo(315, 200); c.lineTo(235, 385); c.stroke();
+        }
+        // Cracked tilting temple!
+        c.save(); c.translate(270, 520); c.rotate(0.08 + Math.sin(t * 18) * 0.015);
+        drawClassicalTemple(c, 0, 0, 240, 155, '#d6d3d1', '#eab308', 6);
+        c.restore();
+        // Ground fissures
+        c.beginPath(); c.rect(0, 515, W, 445); fillStroke(c, '#292524', INK, 4);
+        c.strokeStyle = '#ef4444'; c.lineWidth = 6;
+        c.beginPath(); c.moveTo(140, 515); c.lineTo(185, 590); c.lineTo(165, 680); c.stroke();
+        drawGreekChar(c, 'citizen', 'shocked', 'shake', 145, 515, 1.0, t);
+        drawGreekChar(c, 'king', 'shocked', 'shake', 400, 515, 1.05, t);
+      } else if (bg === 'tsunami_sinking') {
+        const sky = c.createLinearGradient(0, 0, 0, 540);
+        sky.addColorStop(0, '#07111f'); sky.addColorStop(1, '#1e3a5f');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 540);
+        // Sinking temple sliding deeper beneath ocean!
+        drawClassicalTemple(c, 270, 485 + progress * 120, 210, 130, '#cbd5e1', '#eab308', 6);
+        // Giant curling tidal wave!
+        c.beginPath();
+        c.moveTo(0, 560);
+        c.quadraticCurveTo(140, 220 + progress * 30, 320, 370 + progress * 35);
+        c.quadraticCurveTo(440, 460, W, 515);
+        c.lineTo(W, H); c.lineTo(0, H); c.closePath();
+        fillStroke(c, '#0369a1', '#e0f2fe', 5);
+        drawWaves(c, 545, H, '#0c4a6e', 'rgba(224,242,254,0.38)', t, 11);
+      } else if (bg === 'search_map') {
+        c.fillStyle = '#e5cf9e'; c.fillRect(0, 0, W, H);
+        c.save();
+        roundRect(c, 28, 120, W - 56, 560, 16); fillStroke(c, '#2d6a9f', INK, 5); c.clip();
+        drawWaves(c, 120, 680, '#2d6a9f', 'rgba(255,255,255,0.18)', t, 6);
+        // Europe / Africa coastlines stylized
+        c.beginPath(); c.moveTo(270, 120); c.lineTo(540, 120); c.lineTo(540, 325); c.quadraticCurveTo(380, 320, 265, 290); c.closePath();
+        fillStroke(c, '#d8c292', INK, 4);
+        c.beginPath(); c.moveTo(245, 360); c.quadraticCurveTo(390, 365, 540, 385); c.lineTo(540, 680); c.lineTo(270, 680); c.closePath();
+        fillStroke(c, '#cfa870', INK, 4);
+        // Glowing ? theory pins!
+        [[145, 345, 'ATLANTIC?'], [395, 342, 'THERA?'], [250, 325, 'STRAIT?']].forEach(([qx, qy, lbl], i) => {
+          const p = 1 + Math.sin(t * 5 + i) * 0.16;
+          c.beginPath(); c.arc(qx, qy, 16 * p, 0, Math.PI * 2); fillStroke(c, '#facc15', INK, 3);
+          c.fillStyle = '#991b1b'; c.font = '900 20px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText('?', qx, qy + 1);
+          roundRect(c, qx - 48, qy + 24, 96, 22, 6); fillStroke(c, 'rgba(15,23,42,0.88)', '#FFD60A', 2);
+          c.fillStyle = '#fef08a'; c.font = '800 11px sans-serif'; c.fillText(lbl, qx, qy + 35);
+        });
+        c.restore();
+      } else if (bg === 'thera_volcano') {
+        const sky = c.createLinearGradient(0, 0, 0, 560);
+        sky.addColorStop(0, '#18181b'); sky.addColorStop(0.5, '#7f1d1d'); sky.addColorStop(1, '#ea580c');
+        c.fillStyle = sky; c.fillRect(0, 0, W, 560);
+        // Billowing volcanic ash & smoke puffs!
+        const sw = Math.sin(t * 1.4) * 10;
+        [[270, 260, 48, 'rgba(63,63,70,0.88)'], [225 + sw, 200, 62, 'rgba(55,55,62,0.82)'],
+         [315 - sw, 195, 58, 'rgba(50,50,58,0.82)'], [185 + sw, 130, 74, 'rgba(40,40,48,0.75)'],
+         [345 - sw, 128, 70, 'rgba(42,42,50,0.75)'], [270, 120, 82, 'rgba(34,34,42,0.78)']].forEach(([cx, cy, cr, col]) => {
+          c.fillStyle = col; c.beginPath(); c.arc(cx, cy, cr, 0, Math.PI * 2); c.fill();
+        });
+        // Glowing lava fountain bursts at crater
+        c.fillStyle = '#f97316';
+        c.beginPath(); c.arc(270, 286, 30 + Math.sin(t * 9) * 5, Math.PI, 0, false); c.fill();
+        c.beginPath(); c.moveTo(75, 555); c.lineTo(230, 290); c.lineTo(310, 290); c.lineTo(465, 555); c.closePath();
+        fillStroke(c, '#3f2e28', INK, 4);
+        // Glowing lava stream down slope
+        c.strokeStyle = '#f97316'; c.lineWidth = 14; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(270, 292); c.quadraticCurveTo(245, 410, 200, 540); c.stroke();
+        c.strokeStyle = '#fde047'; c.lineWidth = 6; c.stroke();
+        drawWaves(c, 535, H, '#1e3a5f', 'rgba(251,146,60,0.3)', t, 8);
+      } else if (bg === 'philosopher_lesson') {
+        const g = c.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, '#0f172a'); g.addColorStop(0.65, '#1e3a5f'); g.addColorStop(1, '#0c1626');
+        c.fillStyle = g; c.fillRect(0, 0, W, H);
+        // Raised brass FACT vs MYTH balance scale with crisp headroom above Plato
+        c.strokeStyle = '#facc15'; c.lineWidth = 6;
+        c.beginPath(); c.moveTo(270, 128); c.lineTo(270, 325); c.moveTo(115, 195); c.lineTo(425, 175); c.stroke();
+        c.beginPath(); c.arc(270, 128, 8, 0, Math.PI * 2); fillStroke(c, '#fde047', INK, 2.5);
+        roundRect(c, 75, 210, 96, 44, 10); fillStroke(c, '#059669', '#fef08a', 3);
+        roundRect(c, 370, 190, 96, 44, 10); fillStroke(c, '#7c3aed', '#fef08a', 3);
+        c.fillStyle = '#FFFFFF'; c.font = '900 18px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText('FACT', 123, 232); c.fillText('MYTH', 418, 212);
+        c.beginPath(); c.rect(0, 560, W, 400); fillStroke(c, '#1c1917', INK, 4);
+        drawGreekChar(c, 'plato', 'happy', 'scroll', 270, 520, 1.25, t);
+      } else if (bg === 'underwater_ruins') {
+        const sea = c.createLinearGradient(0, 0, 0, H);
+        sea.addColorStop(0, '#021a2d'); sea.addColorStop(0.55, '#064e63'); sea.addColorStop(1, '#021320');
+        c.fillStyle = sea; c.fillRect(0, 0, W, H);
+        // Scanning submarine spotlight beam
+        c.fillStyle = 'rgba(186,230,253,0.16)';
+        c.beginPath(); c.moveTo(90, 90); c.lineTo(180 + Math.sin(t) * 65, 620); c.lineTo(420 + Math.sin(t) * 65, 620); c.closePath(); c.fill();
+        // Underwater broken columns & sunken temple!
+        c.beginPath(); c.rect(0, 565, W, 395); fillStroke(c, '#0f3644', '#041d26', 3.5);
+        c.beginPath(); c.rect(80, 395, 42, 175); fillStroke(c, '#56808a', '#163540', 3.2);
+        c.beginPath(); c.rect(418, 430, 40, 140); fillStroke(c, '#56808a', '#163540', 3.2);
+        drawClassicalTemple(c, 270, 570, 210, 130, '#62909c', '#8c7a38', 5);
+        c.fillStyle = '#FFD60A'; c.strokeStyle = INK; c.lineWidth = 8; c.font = '900 42px "Arial Black", sans-serif'; c.textAlign = 'center';
+        c.strokeText('REAL OR MYTH?', 270, 220); c.fillText('REAL OR MYTH?', 270, 220);
+      }
+    }
+
+    function drawFx(c, fx, t) {
+      if (!fx || fx === 'none') return;
+      c.save();
+      if (fx === 'marine') {
+        particles.forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.7 + p.phase) * 0.03) % 1 + 1) % 1 * W;
+          const y = ((p.y + t * p.speed * 0.35) % 1) * H;
+          c.fillStyle = 'rgba(186,230,253,0.48)'; c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'rain') {
+        c.strokeStyle = 'rgba(186,230,253,0.52)'; c.lineWidth = 2;
+        particles.forEach((p) => {
+          const x = ((p.x - t * 0.2) % 1 + 1) % 1 * W;
+          const y = ((p.y + t * 1.9) % 1) * H;
+          c.beginPath(); c.moveTo(x, y); c.lineTo(x - 6, y + 26); c.stroke();
+        });
+      } else if (fx === 'sparkles') {
+        particles.slice(0, 24).forEach((p) => {
+          drawSparkle(c, p.x * W, p.y * 540, 4 + Math.abs(Math.sin(t * 2.2 + p.phase)) * 6, 'rgba(255,235,140,0.82)');
+        });
+      } else if (fx === 'embers') {
+        particles.slice(0, 38).forEach((p, i) => {
+          const x = ((p.x + Math.sin(t + p.phase) * 0.04) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 1.4) % 1 + 1) % 1 * H;
+          c.fillStyle = i % 2 === 0 ? 'rgba(251,146,60,0.88)' : 'rgba(253,224,71,0.88)';
+          c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'sunrays') {
+        c.fillStyle = 'rgba(255,246,195,0.10)';
+        for (let i = 0; i < 3; i++) {
+          const rx = 60 + i * 165 + Math.sin(t * 0.35 + i) * 16;
+          c.beginPath(); c.moveTo(rx, 0); c.lineTo(rx + 85, 0); c.lineTo(rx + 185, H); c.lineTo(rx + 45, H); c.closePath(); c.fill();
+        }
+      } else if (fx === 'dust') {
+        particles.slice(0, 32).forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.4 + p.phase) * 0.03) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 0.3) % 1 + 1) % 1 * H;
+          c.fillStyle = 'rgba(255,238,185,0.36)'; c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      }
+      c.restore();
+    }
+
+    function drawTopBadge(c, banner) {
+      if (!banner) return;
+      c.save();
+      roundRect(c, 145, 44, 250, 42, 21);
+      c.fillStyle = 'rgba(10, 18, 32, 0.80)'; c.fill();
+      c.strokeStyle = '#FFD60A'; c.lineWidth = 2.6; c.stroke();
+      c.fillStyle = '#FFD60A'; c.font = '900 18px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(banner.toUpperCase(), 270, 66);
+      c.restore();
+    }
+
+    function drawWatermark(c) {
+      c.save();
+      const x = 270, y = 875;
+      if (logoReady && logoImg) {
+        c.globalAlpha = 0.88;
+        c.drawImage(logoImg, x - 62, y - 24, 48, 48);
+      }
+      c.globalAlpha = 0.85;
+      roundRect(c, x - 6, y - 14, 92, 28, 8);
+      c.fillStyle = 'rgba(0,0,0,0.58)'; c.fill();
+      c.fillStyle = '#FFD60A'; c.font = '800 12px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('LifeTales3D', x + 40, y);
+      c.restore();
+    }
+
+    function drawSyncedCaptions(c, scene, localT, dur) {
+      const text = (scene.caption || '').trim();
+      if (!text) return;
+      const wb = Array.isArray(scene.wordTimings) && scene.wordTimings.length ? scene.wordTimings : null;
+      const words = text.split(/\s+/);
+      let activeIdx = 0;
+      if (wb) {
+        const vt = localT - 0.15;
+        let found = 0;
+        for (let i = 0; i < wb.length; i++) if (vt >= wb[i][0]) found = i;
+        activeIdx = Math.min(words.length - 1, Math.round((found / Math.max(1, wb.length - 1)) * (words.length - 1)));
+      } else {
+        activeIdx = Math.min(words.length - 1, Math.floor((localT / Math.max(0.1, dur)) * words.length));
+      }
+
+      const chunkSize = 3;
+      const cs = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(cs, cs + chunkSize);
+
+      c.save();
+      const fs = chunk.join(' ').length > 18 ? 36 : 42;
+      c.font = `900 ${fs}px "Arial Black", Impact, sans-serif`;
+      c.textBaseline = 'middle';
+      const gap = 16;
+      const widths = chunk.map((w) => c.measureText(w.toUpperCase()).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+      const cy = 755;
+
+      if (totalW > 440 && chunk.length > 1) {
+        const half = Math.ceil(chunk.length / 2);
+        const lines = [
+          { words: chunk.slice(0, half), startIdx: cs, y: cy - 26 },
+          { words: chunk.slice(half), startIdx: cs + half, y: cy + 26 }
+        ];
+        const maxW = Math.max(...lines.map((ln) => ln.words.map((w) => c.measureText(w.toUpperCase()).width).reduce((a, b) => a + b, 0) + gap * (ln.words.length - 1)));
+        const pw = Math.min(496, maxW + 44);
+        roundRect(c, 270 - pw / 2, cy - 58, pw, 116, 18);
+        c.fillStyle = 'rgba(0,0,0,0.48)'; c.fill();
+        lines.forEach((ln) => {
+          const arr = ln.words.map((w) => c.measureText(w.toUpperCase()).width);
+          const ltW = arr.reduce((a, b) => a + b, 0) + gap * (ln.words.length - 1);
+          const s = ltW > 440 ? 440 / ltW : 1;
+          c.save(); c.translate(270, ln.y); c.scale(s, s);
+          let cx = -ltW / 2;
+          ln.words.forEach((wd, i) => {
+            drawWord(c, wd.toUpperCase(), cx + arr[i] / 2, 0, (ln.startIdx + i) === activeIdx);
+            cx += arr[i] + gap;
+          });
+          c.restore();
+        });
+      } else {
+        const s = totalW > 440 ? 440 / totalW : 1;
+        const pw = Math.min(496, totalW * s + 44);
+        roundRect(c, 270 - pw / 2, cy - 38, pw, 76, 16);
+        c.fillStyle = 'rgba(0,0,0,0.48)'; c.fill();
+        c.save(); c.translate(270, cy); c.scale(s, s);
+        let cx = -totalW / 2;
+        chunk.forEach((wd, i) => {
+          drawWord(c, wd.toUpperCase(), cx + widths[i] / 2, 0, (cs + i) === activeIdx);
+          cx += widths[i] + gap;
+        });
+        c.restore();
+      }
+      c.restore();
+    }
+
+    function drawWord(c, up, cx, cy, isAct) {
+      c.save(); c.translate(cx, cy);
+      if (isAct) c.scale(1.08, 1.08);
+      c.textAlign = 'center'; c.lineJoin = 'round'; c.lineWidth = 8.5; c.strokeStyle = '#080808';
+      c.strokeText(up, 0, 0);
+      c.fillStyle = isAct ? '#FFD60A' : '#FFFFFF';
+      c.fillText(up, 0, 0);
+      c.restore();
+    }
+
+    function getSceneAt(t) {
+      let acc = 0;
+      for (let i = 0; i < project.scenes.length; i++) {
+        const d = Math.max(2, Number(project.scenes[i].duration) || 5);
+        if (t < acc + d || i === project.scenes.length - 1) {
+          const lt = Math.max(0, Math.min(d, t - acc));
+          return { index: i, scene: project.scenes[i], localT: lt, dur: d, progress: lt / d };
+        }
+        acc += d;
+      }
+      return { index: 0, scene: project.scenes[0], localT: 0, dur: 5, progress: 0 };
+    }
+
+    function renderFrame(t) {
+      const { scene, localT, dur, progress } = getSceneAt(t);
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      let camS = 1, camX = 0, camY = 0;
+      if (scene.camera === 'zoomIn') camS = 1 + progress * 0.08;
+      else if (scene.camera === 'zoomOut') camS = 1.09 - progress * 0.09;
+      else if (scene.camera === 'panRight') { camS = 1.06; camX = -14 + progress * 28; }
+      else if (scene.camera === 'panLeft') { camS = 1.06; camX = 14 - progress * 28; }
+      else if (scene.camera === 'shake') {
+        camS = 1.05;
+        const dec = Math.max(0.25, 1 - progress * 0.7);
+        camX = Math.sin(t * 46) * 7 * dec;
+        camY = Math.cos(t * 38) * 5 * dec;
+      }
+
+      ctx.save();
+      ctx.translate(W / 2 + camX, H / 2 + camY);
+      ctx.scale(camS, camS);
+      ctx.translate(-W / 2, -H / 2);
+      drawScene(ctx, scene, t, localT, progress);
+      drawFx(ctx, scene.fx, t);
+      ctx.restore();
+
+      const vig = ctx.createRadialGradient(270, 480, 210, 270, 480, 580);
+      vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.40)');
+      ctx.fillStyle = vig; ctx.fillRect(0, 0, W, H);
+
+      if (localT < 0.22) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - localT / 0.22) * 0.36})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      drawTopBadge(ctx, scene.banner);
+      drawSyncedCaptions(ctx, scene, localT, dur);
+      drawWatermark(ctx);
+      ctx.restore();
+    }
+
+    function renderThumbnailDataUrl() {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      drawScene(ctx, { bg: 'atlantis_golden' }, 2.2, 1.0, 0.4);
+      drawFx(ctx, 'sparkles', 2.2);
+
+      const gr = ctx.createLinearGradient(0, 0, 0, 320);
+      gr.addColorStop(0, 'rgba(4,16,36,0.82)'); gr.addColorStop(1, 'rgba(4,16,36,0)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, 320);
+
+      ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 10; ctx.strokeStyle = '#080808';
+      ctx.font = '900 44px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('THE LOST CITY OF', 270, 118); ctx.fillStyle = '#FFFFFF'; ctx.fillText('THE LOST CITY OF', 270, 118);
+      ctx.font = '900 68px "Arial Black", Impact, sans-serif';
+      ctx.strokeText('ATLANTIS!', 270, 198); ctx.fillStyle = '#FFD60A'; ctx.fillText('ATLANTIS!', 270, 198);
+
+      drawGreekChar(ctx, 'king', 'determined', 'command', 270, 622, 1.12, 2.2);
+
+      roundRect(ctx, 130, 750, 280, 50, 12); fillStroke(ctx, '#991b1b', '#FFD60A', 3.5);
+      ctx.fillStyle = '#FFFFFF'; ctx.font = '900 22px sans-serif';
+      ctx.fillText('REAL OR MYTH?', 270, 783);
+      drawWatermark(ctx);
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    window.__DOC_STUDIO__ = {
+      setProject: (p) => { project = p; },
+      setLogoDataUrl: (url) => new Promise((resolve) => {
+        logoImg = new Image();
+        logoImg.onload = () => { logoReady = true; resolve(true); };
+        logoImg.onerror = () => resolve(false);
+        logoImg.src = url;
+      }),
+      setSize: (w, h) => { canvas.width = w; canvas.height = h; },
+      getTotalDuration: () => project.scenes.reduce((a, s) => a + Math.max(2, Number(s.duration) || 5), 0),
+      renderFrameToDataUrl: (t, q = 0.88) => { renderFrame(t); return canvas.toDataURL('image/jpeg', q); },
+      renderThumbnailDataUrl: () => renderThumbnailDataUrl()
+    };
+  })();
+  </script>
+</body>
+</html>
