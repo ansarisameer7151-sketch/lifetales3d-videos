@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ATLANTIS — Cinematic Documentary Open</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: auto; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    const W = 1920;
+    const H = 1080;
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    let shots = [];
+    let images = {};
+    let logoImg = null;
+
+    const particles = Array.from({ length: 110 }, (_, i) => ({
+      x: ((i * 73.13) % 100) / 100,
+      y: ((i * 41.77) % 100) / 100,
+      r: 1.4 + (i % 5) * 0.9,
+      speed: 0.015 + (i % 7) * 0.008,
+      drift: 0.01 + (i % 5) * 0.005,
+      phase: i * 1.37
+    }));
+
+    function drawImageKenBurns(c, img, motion, p, alpha, t, isStorm) {
+      if (!img) return;
+      c.save();
+      c.globalAlpha = alpha;
+
+      // Subtle motion scale & pan (1.0 -> 1.10 range so always crisp!)
+      let scale = 1.04, ox = 0, oy = 0;
+      if (motion === 'zoomIn') { scale = 1.02 + p * 0.11; }
+      else if (motion === 'zoomOut') { scale = 1.13 - p * 0.10; }
+      else if (motion === 'panRight') { scale = 1.10; ox = -48 + p * 96; }
+      else if (motion === 'panLeft') { scale = 1.10; ox = 48 - p * 96; }
+      else if (motion === 'storm') {
+        scale = 1.08 + p * 0.08;
+        ox = Math.sin(t * 14) * 5 * (1 - p * 0.4);
+        oy = Math.cos(t * 11) * 4 * (1 - p * 0.4);
+      }
+
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      const cover = Math.max(W / iw, H / ih) * scale;
+      const dw = iw * cover;
+      const dh = ih * cover;
+      const dx = (W - dw) / 2 + ox;
+      const dy = (H - dh) / 2 + oy;
+
+      c.drawImage(img, dx, dy, dw, dh);
+
+      // Subtle lightning pulse during catastrophe
+      if (isStorm && (Math.sin(t * 11.3) > 0.94 || Math.sin(t * 7.1 + 1.2) > 0.97)) {
+        c.fillStyle = 'rgba(220, 240, 255, 0.22)';
+        c.fillRect(0, 0, W, H);
+      }
+      c.restore();
+    }
+
+    function drawAtmosphere(c, fx, t, alpha) {
+      c.save();
+      c.globalAlpha = alpha;
+      if (fx === 'mist') {
+        // Gentle drifting ocean mist bands
+        for (let i = 0; i < 3; i++) {
+          const mx = ((t * 18 + i * 700) % (W + 700)) - 350;
+          const gr = c.createRadialGradient(mx, 680 + i * 55, 40, mx, 680 + i * 55, 420);
+          gr.addColorStop(0, 'rgba(180,220,235,0.14)');
+          gr.addColorStop(1, 'rgba(180,220,235,0)');
+          c.fillStyle = gr;
+          c.fillRect(0, 240, W, H - 240);
+        }
+      } else if (fx === 'godrays') {
+        c.fillStyle = 'rgba(255,235,175,0.08)';
+        for (let i = 0; i < 4; i++) {
+          const rx = 200 + i * 420 + Math.sin(t * 0.25 + i) * 35;
+          c.beginPath(); c.moveTo(rx, 0); c.lineTo(rx + 140, 0); c.lineTo(rx + 360, H); c.lineTo(rx + 60, H); c.closePath(); c.fill();
+        }
+      } else if (fx === 'dust') {
+        particles.slice(0, 55).forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.3 + p.phase) * 0.025) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 0.4) % 1 + 1) % 1 * H;
+          c.fillStyle = 'rgba(255,220,145,0.42)';
+          c.beginPath(); c.arc(x, y, p.r, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'storm') {
+        // Rain streaks + glowing ash embers
+        c.strokeStyle = 'rgba(210,230,255,0.30)'; c.lineWidth = 2;
+        particles.slice(0, 75).forEach((p) => {
+          const x = ((p.x - t * 0.22) % 1 + 1) % 1 * W;
+          const y = ((p.y + t * 1.4) % 1) * H;
+          c.beginPath(); c.moveTo(x, y); c.lineTo(x - 14, y + 48); c.stroke();
+        });
+        particles.slice(0, 28).forEach((p) => {
+          const x = ((p.x + Math.sin(t + p.phase) * 0.04) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 2.5) % 1 + 1) % 1 * H;
+          c.fillStyle = 'rgba(251,146,60,0.75)';
+          c.beginPath(); c.arc(x, y, p.r * 1.1, 0, Math.PI * 2); c.fill();
+        });
+      } else if (fx === 'underwater') {
+        // Volumetric turquoise caustic light beams
+        c.fillStyle = 'rgba(120,225,245,0.075)';
+        for (let i = 0; i < 5; i++) {
+          const rx = 180 + i * 340 + Math.sin(t * 0.35 + i * 1.1) * 45;
+          c.beginPath(); c.moveTo(rx, 0); c.lineTo(rx + 120, 0); c.lineTo(rx + 320, H); c.lineTo(rx + 40, H); c.closePath(); c.fill();
+        }
+        // Floating marine snow
+        particles.forEach((p) => {
+          const x = ((p.x + Math.sin(t * 0.5 + p.phase) * 0.02) % 1 + 1) % 1 * W;
+          const y = ((p.y - t * p.speed * 0.55) % 1 + 1) % 1 * H;
+          c.fillStyle = 'rgba(210,248,255,0.52)';
+          c.beginPath(); c.arc(x, y, p.r * 1.05, 0, Math.PI * 2); c.fill();
+        });
+      }
+      c.restore();
+    }
+
+    function drawCinemaCaptions(c, shot, localT) {
+      const text = (shot.caption || '').trim();
+      if (!text) return;
+      const wb = Array.isArray(shot.wordTimings) && shot.wordTimings.length ? shot.wordTimings : null;
+      const words = text.split(/\s+/);
+      let activeIdx = 0;
+      if (wb) {
+        const vt = localT - 0.25;
+        let found = 0;
+        for (let i = 0; i < wb.length; i++) if (vt >= wb[i][0]) found = i;
+        activeIdx = Math.min(words.length - 1, Math.round((found / Math.max(1, wb.length - 1)) * (words.length - 1)));
+      } else {
+        activeIdx = Math.min(words.length - 1, Math.floor((localT / Math.max(0.1, shot.duration)) * words.length));
+      }
+
+      // Soft cinematic fade out near end of shot
+      const fade = localT < 0.35 ? localT / 0.35 : (localT > shot.duration - 0.45 ? Math.max(0, (shot.duration - localT) / 0.45) : 1);
+
+      const chunkSize = 7;
+      const cs = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(cs, cs + chunkSize);
+
+      c.save();
+      c.globalAlpha = fade;
+      c.font = '600 42px Georgia, "Times New Roman", serif';
+      c.textBaseline = 'middle';
+      const gap = 16;
+      const widths = chunk.map((w) => c.measureText(w).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+      const cy = H - 152;
+
+      // Subtle translucent dark gradient behind subtitles (classic Netflix/NatGeo style!)
+      const bg = c.createRadialGradient(W / 2, cy, 20, W / 2, cy, Math.max(460, totalW * 0.65));
+      bg.addColorStop(0, 'rgba(0,0,0,0.62)');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = bg;
+      c.fillRect(0, cy - 68, W, 136);
+
+      const s = totalW > 1620 ? 1620 / totalW : 1;
+      c.translate(W / 2, cy);
+      c.scale(s, s);
+      let cx = -totalW / 2;
+      chunk.forEach((word, i) => {
+        const isAct = (cs + i) === activeIdx;
+        c.save();
+        c.translate(cx + widths[i] / 2, 0);
+        c.textAlign = 'center';
+        c.shadowColor = 'rgba(0,0,0,0.92)';
+        c.shadowBlur = 12;
+        c.shadowOffsetY = 3;
+        c.fillStyle = isAct ? '#FFD65A' : 'rgba(255,255,255,0.95)';
+        c.fillText(word, 0, 0);
+        c.restore();
+        cx += widths[i] + gap;
+      });
+      c.restore();
+    }
+
+    function drawTitleCard(c, localT, dur) {
+      const p = Math.max(0, Math.min(1, localT / dur));
+      const alpha = localT < 0.8 ? localT / 0.8 : (localT > dur - 0.9 ? Math.max(0, (dur - localT) / 0.9) : 1);
+      const track = 18 + p * 12; // slow Hollywood letter-spacing drift!
+
+      c.save();
+      c.globalAlpha = alpha * 0.62;
+      c.fillStyle = '#020814';
+      c.fillRect(0, 0, W, H);
+      c.restore();
+
+      c.save();
+      c.globalAlpha = alpha;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+
+      // Subtle glowing gold horizontal rule above & below title
+      const ruleW = 240 + p * 160;
+      const rg = c.createLinearGradient(W / 2 - ruleW, 0, W / 2 + ruleW, 0);
+      rg.addColorStop(0, 'rgba(250,204,21,0)');
+      rg.addColorStop(0.5, 'rgba(250,204,21,0.9)');
+      rg.addColorStop(1, 'rgba(250,204,21,0)');
+      c.fillStyle = rg;
+      c.fillRect(W / 2 - ruleW, H / 2 - 96, ruleW * 2, 2.5);
+      c.fillRect(W / 2 - ruleW, H / 2 + 78, ruleW * 2, 2.5);
+
+      // Spaced-out gold serif title: A T L A N T I S
+      c.font = '700 118px Georgia, "Times New Roman", serif';
+      c.shadowColor = 'rgba(250, 204, 21, 0.45)';
+      c.shadowBlur = 32;
+      const chars = 'ATLANTIS'.split('');
+      const cw = chars.map((ch) => c.measureText(ch).width);
+      const tot = cw.reduce((a, b) => a + b, 0) + track * (chars.length - 1);
+      let x = W / 2 - tot / 2;
+      c.fillStyle = '#f8d66d';
+      chars.forEach((ch, idx) => {
+        c.fillText(ch, x + cw[idx] / 2, H / 2 - 12);
+        x += cw[idx] + track;
+      });
+
+      // Subtitle
+      c.shadowBlur = 12;
+      c.shadowColor = 'rgba(0,0,0,0.85)';
+      c.font = '600 28px Georgia, "Times New Roman", serif';
+      c.fillStyle = 'rgba(240, 248, 255, 0.92)';
+      c.fillText('T H E   L O S T   C I V I L I Z A T I O N', W / 2, H / 2 + 46);
+
+      // Channel credit
+      c.font = '500 20px sans-serif';
+      c.fillStyle = 'rgba(250, 204, 21, 0.85)';
+      c.fillText('LifeTales3D  ·  @LifeTales3D-v6n', W / 2, H / 2 + 128);
+      c.restore();
+    }
+
+    function drawCinemaBarsAndBranding(c) {
+      // Classic 2.39:1 Hollywood anamorphic letterbox bars!
+      const barH = 72;
+      c.fillStyle = '#000000';
+      c.fillRect(0, 0, W, barH);
+      c.fillRect(0, H - barH, W, barH);
+
+      // Subtle corner LifeTales3D emblem
+      if (logoImg) {
+        c.save();
+        c.globalAlpha = 0.72;
+        c.drawImage(logoImg, W - 220, barH + 22, 46, 46);
+        c.font = '600 18px sans-serif';
+        c.fillStyle = 'rgba(255,214,90,0.85)';
+        c.textAlign = 'left';
+        c.textBaseline = 'middle';
+        c.fillText('LifeTales3D', W - 164, barH + 45);
+        c.restore();
+      }
+    }
+
+    function renderFrame(t) {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, H);
+
+      // Locate current shot
+      let acc = 0;
+      let idx = 0;
+      let localT = 0;
+      for (let i = 0; i < shots.length; i++) {
+        if (t < acc + shots[i].duration || i === shots.length - 1) {
+          idx = i;
+          localT = Math.max(0, Math.min(shots[i].duration, t - acc));
+          break;
+        }
+        acc += shots[i].duration;
+      }
+
+      const shot = shots[idx];
+      const p = localT / Math.max(0.1, shot.duration);
+      const xfade = 1.0;
+
+      // Crossfade from previous shot smoothly over first 1.0s
+      if (idx > 0 && localT < xfade) {
+        const prev = shots[idx - 1];
+        const prevP = Math.min(1, (prev.duration + localT) / Math.max(0.1, prev.duration));
+        drawImageKenBurns(ctx, images[prev.imgKey], prev.motion, prevP, 1.0, t, prev.fx === 'storm');
+        drawAtmosphere(ctx, prev.fx, t, 1.0 - localT / xfade);
+        drawImageKenBurns(ctx, images[shot.imgKey], shot.motion, p, localT / xfade, t, shot.fx === 'storm');
+        drawAtmosphere(ctx, shot.fx, t, localT / xfade);
+      } else {
+        drawImageKenBurns(ctx, images[shot.imgKey], shot.motion, p, 1.0, t, shot.fx === 'storm');
+        drawAtmosphere(ctx, shot.fx, t, 1.0);
+      }
+
+      // Soft cinematic vignette
+      const vig = ctx.createRadialGradient(W / 2, H / 2, 460, W / 2, H / 2, 1180);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.58)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+
+      // Opening fade from black
+      if (t < 1.2) {
+        ctx.fillStyle = `rgba(0,0,0,${1 - t / 1.2})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      if (shot.isTitle) {
+        drawTitleCard(ctx, localT, shot.duration);
+      } else {
+        drawCinemaCaptions(ctx, shot, localT);
+      }
+
+      drawCinemaBarsAndBranding(ctx);
+
+      // Final fade to black on very last second
+      const totalDur = shots.reduce((a, s) => a + s.duration, 0);
+      if (t > totalDur - 1.1) {
+        ctx.fillStyle = `rgba(0,0,0,${Math.min(1, (t - (totalDur - 1.1)) / 1.1)})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      ctx.restore();
+    }
+
+    function renderThumbnail() {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      // Epic blend: golden city left, sunken ruins right
+      const gImg = images.golden;
+      const uImg = images.underwater;
+      if (gImg) {
+        ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W * 0.56, H); ctx.clip();
+        drawImageKenBurns(ctx, gImg, 'static', 0, 1.0, 0, false);
+        ctx.restore();
+      }
+      if (uImg) {
+        ctx.save(); ctx.beginPath(); ctx.rect(W * 0.44, 0, W * 0.56, H); ctx.clip();
+        drawImageKenBurns(ctx, uImg, 'static', 0, 1.0, 0, false);
+        ctx.restore();
+      }
+      // Soft diagonal/center fade seam
+      const seam = ctx.createLinearGradient(W * 0.36, 0, W * 0.64, 0);
+      seam.addColorStop(0, 'rgba(0,0,0,0)');
+      seam.addColorStop(0.5, 'rgba(4,16,32,0.88)');
+      seam.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = seam; ctx.fillRect(W * 0.34, 0, W * 0.32, H);
+
+      // Dramatic vignette + top/bottom dark grade
+      const gr = ctx.createLinearGradient(0, 0, 0, H);
+      gr.addColorStop(0, 'rgba(0,0,0,0.45)');
+      gr.addColorStop(0.5, 'rgba(0,0,0,0.12)');
+      gr.addColorStop(1, 'rgba(0,0,0,0.72)');
+      ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
+
+      ctx.textAlign = 'center';
+      ctx.shadowColor = 'rgba(0,0,0,0.95)';
+      ctx.shadowBlur = 24;
+      ctx.font = '900 186px Georgia, "Times New Roman", serif';
+      ctx.fillStyle = '#FFD65A';
+      ctx.fillText('ATLANTIS', W / 2, H / 2 - 20);
+
+      ctx.font = '900 66px "Arial Black", sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('DID IT REALLY EXIST?', W / 2, H / 2 + 120);
+
+      if (logoImg) {
+        ctx.shadowBlur = 0;
+        ctx.drawImage(logoImg, W - 245, H - 105, 62, 62);
+        ctx.font = '800 22px sans-serif';
+        ctx.fillStyle = '#FFD65A';
+        ctx.textAlign = 'left';
+        ctx.fillText('LifeTales3D', W - 172, H - 67);
+      }
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    window.__CINEMA__ = {
+      setShots: (s) => { shots = s; },
+      loadImage: (key, url) => new Promise((res) => {
+        const im = new Image();
+        im.onload = () => { images[key] = im; res(true); };
+        im.onerror = () => res(false);
+        im.src = url;
+      }),
+      loadLogo: (url) => new Promise((res) => {
+        const im = new Image();
+        im.onload = () => { logoImg = im; res(true); };
+        im.onerror = () => res(false);
+        im.src = url;
+      }),
+      setSize: (w, h) => { canvas.width = w; canvas.height = h; },
+      renderFrameToDataUrl: (t, q = 0.92) => { renderFrame(t); return canvas.toDataURL('image/jpeg', q); },
+      renderThumbnailDataUrl: () => renderThumbnail()
+    };
+  })();
+  </script>
+</body>
+</html>
