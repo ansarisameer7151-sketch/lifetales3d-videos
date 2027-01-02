@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>The Mystery of the Mary Celeste — 9:16 2D Animated Short</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #050a12; overflow: hidden; }
+    canvas { display: block; height: 100vh; width: auto; margin: 0 auto; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1080" height="1920"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    // Logical 9:16 coordinate space (540x960 scaled cleanly 2x to 1080x1920!)
+    const W = 540;
+    const H = 960;
+    const INK = '#0e131b';
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    let shots = [];
+    let logoImg = null;
+
+    // Deterministic particle pool for rain, spray, dust, mist & seagulls
+    const particles = Array.from({ length: 120 }, (_, i) => ({
+      x: ((i * 73.137) % 100) / 100,
+      y: ((i * 41.773) % 100) / 100,
+      r: 1.2 + (i % 5) * 0.65,
+      s: 0.35 + (i % 7) * 0.14,
+      p: i * 1.43
+    }));
+
+    const clouds = Array.from({ length: 8 }, (_, i) => ({
+      x: i * 130,
+      y: 70 + (i % 4) * 58,
+      sc: 0.8 + (i % 3) * 0.35,
+      sp: 10 + (i % 4) * 6,
+      tint: i % 2 === 0 ? 0 : 1
+    }));
+
+    const fogBands = Array.from({ length: 6 }, (_, i) => ({
+      y: 375 + (i % 3) * 78,
+      sp: 18 + (i % 4) * 9,
+      rx: 185 + (i % 3) * 55,
+      ry: 46 + (i % 2) * 18,
+      off: i * 165,
+      a: 0.16 + (i % 3) * 0.05
+    }));
+
+    // Real-time wave surface equation shared by ocean renderer AND ship buoyancy!
+    function waveY(x, baseY, t, amp = 10, freq = 0.017, speed = 2.0) {
+      return (
+        baseY +
+        Math.sin(x * freq + t * speed) * amp +
+        Math.sin(x * (freq * 1.85) - t * (speed * 1.32) + 1.1) * (amp * 0.42) +
+        Math.cos(x * (freq * 0.65) + t * (speed * 0.72)) * (amp * 0.32)
+      );
+    }
+
+    function drawWaveLayer(c, baseY, t, amp, freq, speed, fillTop, fillBot, crestCol, crestAlpha = 0.35) {
+      c.save();
+      c.beginPath();
+      c.moveTo(-10, H + 10);
+      c.lineTo(-10, waveY(-10, baseY, t, amp, freq, speed));
+      for (let x = 0; x <= W + 16; x += 14) {
+        c.lineTo(x, waveY(x, baseY, t, amp, freq, speed));
+      }
+      c.lineTo(W + 10, H + 10);
+      c.closePath();
+      const grad = c.createLinearGradient(0, baseY - amp, 0, H);
+      grad.addColorStop(0, fillTop);
+      grad.addColorStop(0.55, fillBot);
+      grad.addColorStop(1, '#040a12');
+      c.fillStyle = grad;
+      c.fill();
+
+      // Animated white foam crest line along the live wave ridge
+      if (crestCol && crestAlpha > 0) {
+        c.beginPath();
+        for (let x = -10; x <= W + 16; x += 12) {
+          const wy = waveY(x, baseY, t, amp, freq, speed);
+          if (x === -10) c.moveTo(x, wy);
+          else c.lineTo(x, wy);
+        }
+        c.strokeStyle = crestCol;
+        c.globalAlpha = crestAlpha;
+        c.lineWidth = 2.6;
+        c.lineCap = 'round';
+        c.stroke();
+
+        // Subtle shimmering highlight streaks across water body
+        c.globalAlpha = crestAlpha * 0.38;
+        c.lineWidth = 1.6;
+        for (let k = 0; k < 6; k++) {
+          const sx = ((k * 115 + t * (speed * 20)) % (W + 140)) - 70;
+          const sy = baseY + 26 + (k % 4) * 34 + Math.sin(t * 2.1 + k) * 6;
+          c.beginPath();
+          c.moveTo(sx, sy);
+          c.quadraticCurveTo(sx + 22, sy - 3, sx + 44, sy);
+          c.stroke();
+        }
+      }
+      c.restore();
+    }
+
+    function drawSkyClouds(c, t, topCol, midCol, botCol, cloudCol, speedMul = 1.0, count = 8) {
+      const sg = c.createLinearGradient(0, 0, 0, 560);
+      sg.addColorStop(0, topCol);
+      sg.addColorStop(0.58, midCol);
+      sg.addColorStop(1, botCol);
+      c.fillStyle = sg;
+      c.fillRect(0, 0, W, 620);
+
+      c.save();
+      for (let i = 0; i < count; i++) {
+        const cl = clouds[i];
+        const span = W + 280;
+        const cx = ((cl.x + t * cl.sp * speedMul) % span) - 140;
+        const cy = cl.y + Math.sin(t * 0.25 + i) * 4;
+        c.save();
+        c.translate(cx, cy);
+        c.scale(cl.sc, cl.sc * 0.72);
+        c.fillStyle = cloudCol;
+        c.globalAlpha = 0.28 + (i % 3) * 0.12;
+        c.beginPath();
+        c.arc(0, 0, 42, 0, Math.PI * 2);
+        c.arc(36, -10, 34, 0, Math.PI * 2);
+        c.arc(-34, -4, 30, 0, Math.PI * 2);
+        c.arc(64, 4, 24, 0, Math.PI * 2);
+        c.arc(-60, 8, 22, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      }
+      c.restore();
+    }
+
+    function drawFogBanks(c, t, strength = 1.0, minY = 330, maxY = 720) {
+      c.save();
+      fogBands.forEach((b, i) => {
+        const span = W + b.rx * 2.4;
+        const cx = ((t * b.sp + b.off) % span) - b.rx * 1.2;
+        const cy = Math.max(minY, Math.min(maxY, b.y + Math.sin(t * 0.4 + i) * 14));
+        c.save();
+        c.translate(cx, cy);
+        c.scale(1, b.ry / b.rx);
+        const g = c.createRadialGradient(0, 0, 10, 0, 0, b.rx);
+        g.addColorStop(0, `rgba(202,220,235,${Math.min(0.65, b.a * strength).toFixed(3)})`);
+        g.addColorStop(0.6, `rgba(176,198,216,${Math.min(0.45, b.a * 0.55 * strength).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(176,198,216,0)');
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(0, 0, b.rx, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      });
+      c.restore();
+    }
+
+    function drawSeagull(c, x, y, sc, t, phase) {
+      const flap = Math.sin(t * 6.2 + phase) * 9;
+      c.save();
+      c.translate(x, y);
+      c.scale(sc, sc);
+      c.strokeStyle = 'rgba(240,244,248,0.88)';
+      c.lineWidth = 2.1;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-14, flap);
+      c.quadraticCurveTo(-7, -6, 0, 0);
+      c.quadraticCurveTo(7, -6, 14, flap);
+      c.stroke();
+      c.restore();
+    }
+
+    // Detailed animated 1872 two-masted brigantine — THE MARY CELESTE!
+    // Consistent dark charcoal hull, weathered brown trim, cream billowing sails, rigging & pennant!
+    function drawMaryCeleste(c, cx, cy, scale, pitch, t, opts = {}) {
+      const {
+        sailHoist = 1.0,    // 0..1 for hoisting animation in NY harbor
+        windPower = 1.0,    // higher in storm
+        sailors = false,    // show animated crew working on deck
+        wake = true,
+        spray = true,
+        opacity = 1.0,
+        flip = false,
+      } = opts;
+
+      c.save();
+      c.globalAlpha = opacity;
+      c.translate(cx, cy);
+      c.rotate(pitch);
+      if (flip) c.scale(-scale, scale);
+      else c.scale(scale, scale);
+
+      const billow = (12 + 7 * windPower) + Math.sin(t * (2.6 + windPower * 1.4)) * (3.5 + 2.5 * windPower);
+      const pennantWave = Math.sin(t * (5.2 + windPower * 2.5)) * 6;
+
+      // Trailing white water wake behind stern (right side in local coords where bow points LEFT)
+      if (wake) {
+        c.save();
+        for (let w = 0; w < 6; w++) {
+          const wx = 110 + w * 24 + ((t * 48) % 24);
+          const wy = 18 + Math.sin(t * 4 + w) * 3;
+          const wa = Math.max(0, 0.55 - w * 0.085);
+          c.fillStyle = `rgba(225,240,252,${wa.toFixed(3)})`;
+          c.beginPath();
+          c.ellipse(wx, wy, 18 - w * 1.5, 4.2 - w * 0.3, 0, 0, Math.PI * 2);
+          c.fill();
+        }
+        c.restore();
+      }
+
+      // === MASTS & RIGGING (behind sails) ===
+      const woodMast = '#3d2a1d';
+      const mastHi = '#6b4d38';
+      const foreX = -46;
+      const mainX = 48;
+
+      // Bowsprit pointing forward-left
+      c.save();
+      c.strokeStyle = woodMast;
+      c.lineWidth = 5.5;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(-104, -14);
+      c.lineTo(-176, -42);
+      c.stroke();
+      c.strokeStyle = '#9aa8b6';
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(-174, -41);
+      c.lineTo(-110, 4);
+      c.moveTo(-174, -41);
+      c.lineTo(foreX, -158);
+      c.moveTo(-148, -32);
+      c.lineTo(foreX, -124);
+      c.stroke();
+      c.restore();
+
+      // Standing rigging stays & ratlines
+      c.save();
+      c.strokeStyle = 'rgba(20,24,30,0.68)';
+      c.lineWidth = 1.25;
+      // Backstays & cross stays
+      c.beginPath();
+      c.moveTo(foreX, -156); c.lineTo(mainX, -146);
+      c.moveTo(foreX, -110); c.lineTo(mainX, -98);
+      c.moveTo(mainX, -148); c.lineTo(106, -12);
+      c.moveTo(foreX, -148); c.lineTo(-76, -12);
+      // Shroud lines
+      for (let r = -12; r <= 12; r += 8) {
+        c.moveTo(foreX, -98); c.lineTo(foreX + r, -10);
+        c.moveTo(mainX, -94); c.lineTo(mainX + r, -10);
+      }
+      c.stroke();
+      // Horizontal ratline rungs
+      c.lineWidth = 0.85;
+      for (let ry = -84; ry <= -20; ry += 12) {
+        const f = (ry + 98) / 88;
+        c.beginPath();
+        c.moveTo(foreX - 12 * f, ry); c.lineTo(foreX + 12 * f, ry);
+        c.moveTo(mainX - 12 * f, ry); c.lineTo(mainX + 12 * f, ry);
+        c.stroke();
+      }
+      c.restore();
+
+      // Foremast & Mainmast wooden spars
+      [ [foreX, -172, 6.2], [mainX, -162, 6.0] ].forEach(([mx, topY, mw]) => {
+        c.fillStyle = woodMast;
+        c.fillRect(mx - mw / 2, topY, mw, 165);
+        c.fillStyle = mastHi;
+        c.fillRect(mx - mw / 2 + 1, topY, 1.8, 165);
+        // Crow's nest / mast cap
+        c.fillStyle = '#241913';
+        c.fillRect(mx - 10, -102, 20, 5);
+      });
+
+      // Animated Masthead Pennant fluttering in wind (streams right!)
+      c.save();
+      c.beginPath();
+      c.moveTo(mainX, -160);
+      c.quadraticCurveTo(mainX + 18, -162 + pennantWave, mainX + 36, -154 - pennantWave * 0.6);
+      c.lineTo(mainX + 30, -150 - pennantWave * 0.4);
+      c.quadraticCurveTo(mainX + 16, -155 + pennantWave * 0.7, mainX, -152);
+      c.closePath();
+      c.fillStyle = '#991b1b';
+      c.fill();
+      c.restore();
+
+      // === BILLOWING CREAM CANVAS SAILS ===
+      function drawBillowSail(points, shadeTop, shadeBot) {
+        const g = c.createLinearGradient(points.x0, points.y0, points.x1, points.y1);
+        g.addColorStop(0, shadeTop);
+        g.addColorStop(1, shadeBot);
+        c.fillStyle = g;
+        c.strokeStyle = '#3a3026';
+        c.lineWidth = 1.6;
+        c.beginPath();
+        c.moveTo(points.lx0, points.ly0);
+        c.lineTo(points.rx0, points.ry0);
+        c.quadraticCurveTo(points.rx0 - billow * 0.9, (points.ry0 + points.ry1) / 2, points.rx1, points.ry1);
+        c.lineTo(points.lx1, points.ly1);
+        c.quadraticCurveTo(points.lx0 - billow * 1.15, (points.ly0 + points.ly1) / 2, points.lx0, points.ly0);
+        c.closePath();
+        c.fill();
+        c.stroke();
+
+        // Subtle vertical sail seam lines
+        c.save();
+        c.strokeStyle = 'rgba(110,94,74,0.28)';
+        c.lineWidth = 1.0;
+        for (let f = 0.25; f <= 0.76; f += 0.25) {
+          const sx0 = points.lx0 + (points.rx0 - points.lx0) * f;
+          const sy0 = points.ly0 + (points.ry0 - points.ly0) * f;
+          const sx1 = points.lx1 + (points.rx1 - points.lx1) * f;
+          const sy1 = points.ly1 + (points.ry1 - points.ly1) * f;
+          c.beginPath();
+          c.moveTo(sx0, sy0);
+          c.quadraticCurveTo(sx0 - billow * 0.95, (sy0 + sy1) / 2, sx1, sy1);
+          c.stroke();
+        }
+        c.restore();
+      }
+
+      const hUpper = 38 * sailHoist;
+      const hLower = 46 * sailHoist;
+      const sailLight = '#dfd4bc';
+      const sailDark = '#b8aa8f';
+
+      // Two jib triangular sails at bow
+      [[ -168, -40, -108, -14, -52, -138 ], [ -134, -28, -82, -12, -50, -104 ]].forEach(([bx, by, tx, ty, mx, my]) => {
+        const g = c.createLinearGradient(mx, my, bx, by);
+        g.addColorStop(0, sailLight);
+        g.addColorStop(1, sailDark);
+        c.fillStyle = g;
+        c.strokeStyle = '#3a3026';
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.moveTo(mx, my);
+        c.quadraticCurveTo((mx + bx) / 2 - billow * 0.5, (my + by) / 2 + 8, bx, by);
+        c.quadraticCurveTo((bx + tx) / 2 - billow * 0.4, (by + ty) / 2 + 5, tx, ty);
+        c.quadraticCurveTo((tx + mx) / 2 - billow * 0.65, (ty + my) / 2 + 4, mx, my);
+        c.closePath();
+        c.fill();
+        c.stroke();
+      });
+
+      // Foremast square sails (upper topsail & lower foresail)
+      drawBillowSail({ lx0: foreX - 34, ly0: -146, rx0: foreX + 34, ry0: -146, lx1: foreX - 38, ly1: -146 + hUpper, rx1: foreX + 38, ry1: -146 + hUpper, x0: foreX - 34, y0: -146, x1: foreX + 38, y1: -108 }, sailLight, sailDark);
+      drawBillowSail({ lx0: foreX - 42, ly0: -92, rx0: foreX + 42, ry0: -92, lx1: foreX - 46, ly1: -92 + hLower, rx1: foreX + 46, ry1: -92 + hLower, x0: foreX - 42, y0: -92, x1: foreX + 46, y1: -44 }, '#e6dcc6', '#b5a689');
+
+      // Horizontal yardarms
+      c.strokeStyle = '#2d1f15';
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(foreX - 38, -146); c.lineTo(foreX + 38, -146);
+      c.moveTo(foreX - 46, -92); c.lineTo(foreX + 46, -92);
+      c.stroke();
+
+      // Mainmast iconic gaff sail (spanker)
+      const gaffDrop = 92 * sailHoist;
+      const g = c.createLinearGradient(mainX, -138, mainX + 86, -24);
+      g.addColorStop(0, '#e3d8c0');
+      g.addColorStop(1, '#afa084');
+      c.fillStyle = g;
+      c.strokeStyle = '#3a3026';
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(mainX + 2, -132);
+      c.lineTo(mainX + 68, -148);
+      c.quadraticCurveTo(mainX + 74 - billow * 0.7, -148 + gaffDrop * 0.5, mainX + 76, -148 + gaffDrop);
+      c.lineTo(mainX + 2, -132 + gaffDrop * 0.92);
+      c.closePath();
+      c.fill();
+      c.stroke();
+
+      // Gaff boom & upper spar
+      c.strokeStyle = '#2d1f15';
+      c.lineWidth = 4.2;
+      c.beginPath();
+      c.moveTo(mainX, -132); c.lineTo(mainX + 70, -149);
+      c.moveTo(mainX, -48); c.lineTo(mainX + 80, -56);
+      c.stroke();
+
+      // Optional animated crew figures working on deck (NY Harbor scene only!)
+      if (sailors) {
+        [ [-68, -14, 0], [-28, -14, 1.4], [18, -16, 2.7], [78, -22, 4.1] ].forEach(([sx, sy, ph]) => {
+          const sway = Math.sin(t * 3.8 + ph) * 2.5;
+          c.save();
+          c.translate(sx, sy);
+          // Body coat
+          c.fillStyle = '#1e293b';
+          c.fillRect(-3.5, -16, 7, 15);
+          // Head
+          c.fillStyle = '#d6b08a';
+          c.beginPath(); c.arc(sway * 0.3, -20, 3.3, 0, Math.PI * 2); c.fill();
+          // Knit cap
+          c.fillStyle = '#334155';
+          c.beginPath(); c.arc(sway * 0.3, -21.5, 3.4, Math.PI, 0); c.fill();
+          // Animated rope-pulling arm
+          c.strokeStyle = '#1e293b';
+          c.lineWidth = 2.4;
+          c.beginPath();
+          c.moveTo(0, -13);
+          c.lineTo(-8 + sway, -18 - Math.abs(sway) * 0.8);
+          c.stroke();
+          c.restore();
+        });
+      }
+
+      // === DARK CHARCOAL WOODEN HULL ===
+      c.save();
+      const hg = c.createLinearGradient(0, -24, 0, 28);
+      hg.addColorStop(0, '#2a3038');
+      hg.addColorStop(0.55, '#171c22');
+      hg.addColorStop(1, '#3b2016'); // reddish-brown waterline copper bottom
+      c.beginPath();
+      c.moveTo(-116, -24);
+      c.quadraticCurveTo(-110, 6, -94, 24);
+      c.lineTo(94, 24);
+      c.quadraticCurveTo(116, 12, 118, -26);
+      c.lineTo(66, -24);
+      c.lineTo(60, -14);
+      c.lineTo(-76, -14);
+      c.lineTo(-84, -22);
+      c.closePath();
+      c.fillStyle = hg;
+      c.strokeStyle = INK;
+      c.lineWidth = 2.6;
+      c.fill();
+      c.stroke();
+
+      // Weathered brown wooden deck stripe & bulwark trim
+      c.strokeStyle = '#6f4e37';
+      c.lineWidth = 2.8;
+      c.beginPath();
+      c.moveTo(-108, -11);
+      c.lineTo(113, -13);
+      c.stroke();
+      // Subtle hull planking texture lines
+      c.strokeStyle = 'rgba(130,145,160,0.2)';
+      c.lineWidth = 1.0;
+      c.beginPath();
+      c.moveTo(-102, 0); c.lineTo(106, -1);
+      c.moveTo(-98, 10); c.lineTo(100, 9);
+      c.stroke();
+
+      // Wooden deckhouse cabin & captain's wheel silhouette
+      c.fillStyle = '#4f3626';
+      c.strokeStyle = INK;
+      c.lineWidth = 1.8;
+      c.fillRect(-20, -24, 34, 11);
+      c.strokeRect(-20, -24, 34, 11);
+      c.fillRect(58, -32, 36, 12);
+      c.strokeRect(58, -32, 36, 12);
+      // Small brass cabin windows (unlit / ghostly)
+      c.fillStyle = '#141f2e';
+      c.fillRect(66, -29, 7, 5);
+      c.fillRect(79, -29, 7, 5);
+
+      // Anchor hanging at bow
+      c.strokeStyle = '#64748b';
+      c.lineWidth = 2.0;
+      c.beginPath();
+      c.moveTo(-88, -12); c.lineTo(-88, 0);
+      c.moveTo(-93, -3); c.quadraticCurveTo(-88, 5, -83, -3);
+      c.stroke();
+      c.restore();
+
+      // Dynamic animated white bow spray bursts!
+      if (spray) {
+        c.save();
+        for (let s = 0; s < 14; s++) {
+          const cyc = (t * (1.8 + windPower * 0.9) + s * 0.21) % 1;
+          const sx = -96 - cyc * (18 + 18 * windPower) + Math.sin(s * 3.1) * 14;
+          const sy = 10 - Math.sin(cyc * Math.PI) * (16 + 24 * windPower);
+          const sr = (2.5 + (s % 4) * 1.4) * (1 - cyc * 0.55);
+          c.fillStyle = `rgba(232,244,255,${((1 - cyc) * 0.72).toFixed(3)})`;
+          c.beginPath();
+          c.arc(sx, sy, sr, 0, Math.PI * 2);
+          c.fill();
+        }
+        c.restore();
+      }
+      c.restore();
+    }
+
+    // === SCENE 1: THE GHOST SHIP ===
+    function scene1GhostShip(c, t, localT, dur) {
+      drawSkyClouds(c, t, '#0b1420', '#203144', '#4e6375', '#8ca0b2', 1.1);
+      // Far horizon ocean
+      drawWaveLayer(c, 505, t, 4, 0.022, 1.1, '#1d3244', '#10202e', '#9eb8cd', 0.22);
+      drawWaveLayer(c, 535, t, 7, 0.019, 1.6, '#15293a', '#0c1824', '#c5d8e8', 0.30);
+
+      // Slow dramatic camera push-in scale
+      const p = localT / dur;
+      const sx = 285 - p * 18;
+      const baseWater = 562;
+      const yL = waveY(sx - 60, baseWater, t, 10, 0.016, 2.0);
+      const yR = waveY(sx + 60, baseWater, t, 10, 0.016, 2.0);
+      const shipY = (yL + yR) / 2 - 12;
+      const pitch = Math.atan2(yR - yL, 120) * 0.9;
+
+      drawMaryCeleste(c, sx, shipY, 1.18 + p * 0.26, pitch, t, { windPower: 1.0, sailors: false, wake: true, spray: true });
+
+      // Foreground rolling waves partially overlapping waterline!
+      drawWaveLayer(c, 598, t, 12, 0.016, 2.2, '#0f2233', '#07131e', '#d6e6f5', 0.42);
+      drawWaveLayer(c, 668, t, 15, 0.013, 2.8, '#0b1b29', '#050e17', '#e6f2ff', 0.46);
+      drawFogBanks(c, t, 1.25, 360, 680);
+    }
+
+    // === SCENE 2: NEW YORK HARBOR 1872 ===
+    function scene2NewYork(c, t, localT, dur) {
+      const p = localT / dur;
+      drawSkyClouds(c, t, '#6c7c8c', '#b7a994', '#dfd2be', '#f7ede0', 0.65);
+
+      // Warm morning sun behind harbor haze
+      const sun = c.createRadialGradient(420, 210, 12, 420, 210, 190);
+      sun.addColorStop(0, 'rgba(255,244,205,0.68)');
+      sun.addColorStop(1, 'rgba(255,230,175,0)');
+      c.fillStyle = sun;
+      c.fillRect(0, 0, W, 500);
+
+      // Animated flying seagulls
+      drawSeagull(c, ((110 + t * 28) % (W + 80)) - 40, 175 + Math.sin(t * 1.4) * 14, 0.9, t, 0);
+      drawSeagull(c, ((290 + t * 22) % (W + 80)) - 40, 140 + Math.sin(t * 1.1 + 2) * 10, 0.72, t, 2.2);
+      drawSeagull(c, ((430 + t * 34) % (W + 80)) - 40, 215 + Math.sin(t * 1.7 + 4) * 12, 0.85, t, 4.1);
+
+      // Parallax 1872 brick harbor warehouses & distant wooden piers drifting RIGHT as ship sails LEFT!
+      const scroll = p * 120;
+      c.save();
+      c.translate(scroll, 0);
+      // Distant ship masts silhouette (authentic tapered masts with double yards & stays)
+      c.save();
+      c.strokeStyle = 'rgba(54,44,38,0.52)';
+      c.lineCap = 'round';
+      [-40, 26, 392, 448].forEach((mx) => {
+        c.lineWidth = 2.6;
+        c.beginPath(); c.moveTo(mx, 485); c.lineTo(mx, 308); c.stroke();
+        c.lineWidth = 1.8;
+        c.beginPath();
+        c.moveTo(mx - 22, 336); c.lineTo(mx + 22, 336);
+        c.moveTo(mx - 28, 370); c.lineTo(mx + 28, 370);
+        c.moveTo(mx - 18, 404); c.lineTo(mx + 18, 404);
+        c.stroke();
+        c.lineWidth = 0.9;
+        c.beginPath();
+        c.moveTo(mx, 310); c.lineTo(mx - 18, 470);
+        c.moveTo(mx, 310); c.lineTo(mx + 18, 470);
+        c.stroke();
+      });
+      c.restore();
+
+      // Period 1872 brick warehouses with pitched roofs & drifting chimney smoke
+      const bldgs = [
+        [-150, 392, 95, 108, '#7a4b3a', false],
+        [-50, 412, 82, 88, '#8c5a44', true],
+        [40, 378, 105, 122, '#6d4132', false],
+        [152, 420, 90, 80, '#855844', true],
+        [248, 388, 110, 112, '#734435', false],
+        [365, 410, 96, 90, '#825543', true],
+      ];
+      bldgs.forEach(([bx, by, bw, bh, col, hasChimney], bi) => {
+        // Pitched slate gable roof
+        c.fillStyle = '#3b2c25';
+        c.strokeStyle = '#241812';
+        c.lineWidth = 1.8;
+        c.beginPath();
+        c.moveTo(bx - 5, by);
+        c.lineTo(bx + bw / 2, by - 22);
+        c.lineTo(bx + bw + 5, by);
+        c.closePath();
+        c.fill(); c.stroke();
+        if (hasChimney) {
+          c.fillStyle = '#4e3328';
+          c.fillRect(bx + bw - 22, by - 32, 12, 24);
+          // Animated curling smoke puffs drifting right
+          for (let sp = 0; sp < 4; sp++) {
+            const k = (t * 0.35 + sp * 0.25 + bi * 0.13) % 1;
+            const smx = bx + bw - 16 + k * 42;
+            const smy = by - 36 - k * 34;
+            c.fillStyle = `rgba(225,220,214,${((1 - k) * 0.32).toFixed(3)})`;
+            c.beginPath(); c.arc(smx, smy, 5 + k * 10, 0, Math.PI * 2); c.fill();
+          }
+        }
+        c.fillStyle = col;
+        c.strokeStyle = '#33221a';
+        c.lineWidth = 2;
+        c.fillRect(bx, by, bw, bh);
+        c.strokeRect(bx, by, bw, bh);
+        // Brick cornice line
+        c.fillStyle = '#473026';
+        c.fillRect(bx - 3, by - 4, bw + 6, 7);
+        // Warm arched 19th-century windows
+        for (let wx = bx + 12; wx < bx + bw - 14; wx += 22) {
+          for (let wy = by + 16; wy < by + bh - 20; wy += 26) {
+            c.fillStyle = ((wx + wy) % 3 === 0) ? '#5a432d' : '#2d2420';
+            c.fillRect(wx, wy, 10, 15);
+          }
+        }
+      });
+      // Wooden harbor pier planks & bollards
+      c.fillStyle = '#4d3a2c';
+      c.fillRect(-180, 496, 760, 18);
+      for (let px = -160; px < 580; px += 46) {
+        c.fillStyle = '#2f231a';
+        c.fillRect(px, 496, 10, 38);
+      }
+      c.restore();
+
+      // Harbor calm rolling teal-green water
+      drawWaveLayer(c, 520, t, 5, 0.02, 1.5, '#3b6273', '#1f3b4a', '#dceaf0', 0.34);
+
+      const sx = 305 - p * 48; // Visually sailing outward left!
+      const yL = waveY(sx - 55, 565, t, 6, 0.017, 1.8);
+      const yR = waveY(sx + 55, 565, t, 6, 0.017, 1.8);
+      const pitch = Math.atan2(yR - yL, 110) * 0.7;
+      const hoist = Math.min(1, 0.58 + p * 0.48); // Sails hoisting upward!
+
+      drawMaryCeleste(c, sx, (yL + yR) / 2 - 14, 1.24, pitch, t, { sailHoist: hoist, windPower: 0.7, sailors: true, wake: true, spray: true });
+
+      drawWaveLayer(c, 608, t, 8, 0.016, 2.1, '#264959', '#122836', '#e6f2f7', 0.40);
+      drawWaveLayer(c, 675, t, 10, 0.013, 2.5, '#193545', '#0b1b26', '#f0f7fa', 0.36);
+      drawFogBanks(c, t * 0.5, 0.45, 420, 560);
+    }
+
+    // === SCENE 3: SPOTTED ADRIFT (FROM DEI GRATIA DECK) ===
+    function scene3Discovery(c, t, localT, dur) {
+      drawSkyClouds(c, t, '#182433', '#394c5f', '#728596', '#b8cad9', 0.85);
+      drawWaveLayer(c, 455, t, 5, 0.021, 1.3, '#223b50', '#122434', '#bcd4e6', 0.25);
+
+      // Deserted Mary Celeste drifting eerily in midground
+      const p = localT / dur;
+      const mx = 195 + Math.sin(t * 0.4) * 14 + p * 20;
+      const myL = waveY(mx - 40, 488, t, 8, 0.018, 2.0);
+      const myR = waveY(mx + 40, 488, t, 8, 0.018, 2.0);
+      const mPitch = Math.atan2(myR - myL, 80);
+
+      drawMaryCeleste(c, mx, (myL + myR) / 2 - 8, 0.78 + p * 0.08, mPitch, t, { windPower: 1.0, sailors: false, wake: false, spray: true });
+      drawWaveLayer(c, 520, t, 9, 0.017, 2.2, '#162d40', '#0b1a27', '#cfe3f2', 0.35);
+      drawFogBanks(c, t, 0.85, 360, 520);
+
+      // === FOREGROUND DECK & RAILING OF DEI GRATIA (gently counter-rocking!) ===
+      const swayY = Math.sin(t * 1.6 + 1.2) * 8;
+      const swayR = Math.sin(t * 1.1 + 0.5) * 0.022;
+      c.save();
+      c.translate(W / 2, 740 + swayY);
+      c.rotate(swayR);
+      c.translate(-W / 2, -740);
+
+      // Slanted foreground rigging lines right edge
+      c.strokeStyle = 'rgba(18,20,24,0.75)';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(490, 620); c.lineTo(545, -20);
+      c.moveTo(465, 620); c.lineTo(518, -20);
+      c.stroke();
+
+      // Deck floor with wooden plank lines
+      c.fillStyle = '#332419';
+      c.fillRect(-40, 660, W + 80, 320);
+      c.strokeStyle = 'rgba(18,12,8,0.45)'; c.lineWidth = 1.8;
+      for (let rx = -20; rx < W + 40; rx += 56) {
+        c.beginPath(); c.moveTo(rx, 660); c.lineTo(rx - 20, 960); c.stroke();
+      }
+
+      // Wooden railing posts & rail
+      c.fillStyle = '#4e3524';
+      c.strokeStyle = INK;
+      c.lineWidth = 3;
+      c.fillRect(-40, 610, W + 80, 22);
+      c.strokeRect(-40, 610, W + 80, 22);
+      for (let px = 40; px <= 500; px += 92) {
+        c.fillRect(px, 632, 18, 52);
+        c.strokeRect(px, 632, 18, 52);
+      }
+
+      // Two animated 1872 sailors staring outward in silence!
+      function drawSailorBack(sx, sy, ph, spyglass) {
+        const breath = Math.sin(t * 2.2 + ph) * 2.2;
+        c.save();
+        c.translate(sx, sy);
+        // Legs
+        c.fillStyle = '#18202c';
+        c.fillRect(-16, -20, 14, 72);
+        c.fillRect(2, -20, 14, 72);
+        // Tapered dark wool pea coat with rounded shoulders
+        c.fillStyle = '#111a28';
+        c.strokeStyle = INK;
+        c.lineWidth = 2.6;
+        c.beginPath();
+        c.moveTo(-28, -108 + breath);
+        c.quadraticCurveTo(-24, -124 + breath, 0, -126 + breath);
+        c.quadraticCurveTo(24, -124 + breath, 28, -108 + breath);
+        c.lineTo(31, -18);
+        c.lineTo(-31, -18);
+        c.closePath();
+        c.fill(); c.stroke();
+        // Turned-up coat collar rim
+        c.fillStyle = '#1e2c40';
+        c.beginPath();
+        c.roundRect(-18, -130 + breath, 36, 12, 4);
+        c.fill(); c.stroke();
+        // Right resting arm gripping wooden rail
+        c.strokeStyle = '#111a28'; c.lineWidth = 10; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(22, -106 + breath); c.lineTo(26, -60); c.stroke();
+        c.fillStyle = '#d4ad88';
+        c.beginPath(); c.arc(26, -59, 6, 0, Math.PI * 2); c.fill();
+        // Head & peaked 1872 maritime cap
+        c.fillStyle = '#d4ad88';
+        c.beginPath(); c.arc(0, -144 + breath, 15.5, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#0f172a';
+        c.beginPath(); c.ellipse(-2, -154 + breath, 21, 8.5, -0.1, 0, Math.PI * 2); c.fill();
+        c.fillRect(-17, -165 + breath, 34, 12);
+        // Gold cap badge dot
+        c.fillStyle = '#d4a64a';
+        c.beginPath(); c.arc(-11, -159 + breath, 2.2, 0, Math.PI * 2); c.fill();
+        // Animated left arm raising brass spyglass OR pointing!
+        c.strokeStyle = '#111a28';
+        c.lineWidth = 11;
+        c.lineCap = 'round';
+        if (spyglass) {
+          const lift = Math.sin(t * 0.9) * 4;
+          c.beginPath(); c.moveTo(-20, -108 + breath); c.lineTo(-42, -138 + breath + lift); c.stroke();
+          c.strokeStyle = '#d4a64a'; c.lineWidth = 7;
+          c.beginPath(); c.moveTo(-36, -138 + breath + lift); c.lineTo(-70, -152 + breath + lift); c.stroke();
+          c.strokeStyle = '#926d27'; c.lineWidth = 9;
+          c.beginPath(); c.moveTo(-66, -150 + breath + lift); c.lineTo(-72, -153 + breath + lift); c.stroke();
+        } else {
+          const point = Math.sin(t * 1.4) * 5;
+          c.beginPath(); c.moveTo(-20, -108 + breath); c.lineTo(-66, -124 + breath + point); c.stroke();
+          c.fillStyle = '#d4ad88';
+          c.beginPath(); c.arc(-68, -125 + breath + point, 5.5, 0, Math.PI * 2); c.fill();
+        }
+        c.restore();
+      }
+      drawSailorBack(365, 675, 0, true);
+      drawSailorBack(452, 686, 1.5, false);
+      c.restore();
+    }
+
+    // === SCENE 4: INSIDE THE EMPTY CABIN ===
+    function scene4EmptyCabin(c, t, localT, dur) {
+      const roll = Math.sin(t * 0.95) * 0.018;
+      c.save();
+      c.translate(W / 2, H / 2);
+      c.rotate(roll);
+      c.translate(-W / 2, -H / 2);
+
+      // Oak-paneled cabin walls & floorboards
+      const wg = c.createLinearGradient(0, 0, 0, H);
+      wg.addColorStop(0, '#2a1b12');
+      wg.addColorStop(0.55, '#422b1c');
+      wg.addColorStop(1, '#1d120c');
+      c.fillStyle = wg;
+      c.fillRect(-30, -30, W + 60, H + 60);
+
+      // Vertical wooden planks
+      c.strokeStyle = 'rgba(18,10,6,0.52)';
+      c.lineWidth = 2.2;
+      for (let x = 0; x <= W; x += 48) {
+        c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 600); c.stroke();
+      }
+      // Floor deck planks (perspective lines!)
+      c.fillStyle = '#2d1c12';
+      c.fillRect(-30, 580, W + 60, 420);
+      c.strokeStyle = 'rgba(15,9,5,0.65)';
+      for (let i = -3; i <= 10; i++) {
+        c.beginPath(); c.moveTo(W / 2 + (i - 3.5) * 35, 580); c.lineTo(W / 2 + (i - 3.5) * 140, H + 30); c.stroke();
+      }
+      // Ceiling beams
+      c.fillStyle = '#1e120b';
+      c.fillRect(-30, -20, W + 60, 145);
+      c.fillStyle = '#332015';
+      c.fillRect(-30, 122, W + 60, 26);
+
+      // === ROUND BRASS PORTHOLE WITH LIVE ROLLING OCEAN OUTSIDE! ===
+      const px = 175, py = 330, pr = 78;
+      c.save();
+      c.beginPath(); c.arc(px, py, pr, 0, Math.PI * 2); c.clip();
+      const skyG = c.createLinearGradient(0, py - pr, 0, py + pr);
+      skyG.addColorStop(0, '#5a768d'); skyG.addColorStop(0.55, '#9ab2c4'); skyG.addColorStop(1, '#264156');
+      c.fillStyle = skyG; c.fillRect(px - pr, py - pr, pr * 2, pr * 2);
+      // Live sloshing ocean waves seen through porthole!
+      c.beginPath();
+      c.moveTo(px - pr, py + pr);
+      for (let x = px - pr; x <= px + pr; x += 8) {
+        c.lineTo(x, waveY(x * 1.4, py + 12 + Math.sin(t * 1.4) * 14, t, 8, 0.035, 2.8));
+      }
+      c.lineTo(px + pr, py + pr);
+      c.closePath();
+      c.fillStyle = '#173247'; c.fill();
+      c.restore();
+      // Thick brass porthole ring & bolts
+      c.strokeStyle = '#9c7837'; c.lineWidth = 14;
+      c.beginPath(); c.arc(px, py, pr, 0, Math.PI * 2); c.stroke();
+      c.strokeStyle = INK; c.lineWidth = 2.8;
+      c.beginPath(); c.arc(px, py, pr + 7, 0, Math.PI * 2); c.stroke();
+
+      // Cold light shaft streaming from porthole into cabin
+      c.save();
+      const beam = c.createLinearGradient(px, py, px + 260, py + 310);
+      beam.addColorStop(0, 'rgba(185,215,240,0.22)');
+      beam.addColorStop(1, 'rgba(185,215,240,0)');
+      c.fillStyle = beam;
+      c.beginPath();
+      c.moveTo(px - 20, py - pr); c.lineTo(px + pr, py - 10);
+      c.lineTo(px + 330, 740); c.lineTo(px - 80, 740);
+      c.closePath(); c.fill();
+      c.restore();
+
+      // Hanging wool coat with collar & sleeves swaying on brass wall peg
+      const coatSway = Math.sin(t * 1.5) * 6;
+      c.save();
+      c.translate(415, 304);
+      // Peg
+      c.fillStyle = '#9c7837';
+      c.beginPath(); c.arc(0, 0, 6, 0, Math.PI * 2); c.fill();
+      c.rotate(coatSway * 0.015);
+      c.fillStyle = '#1b2636'; c.strokeStyle = INK; c.lineWidth = 2.6;
+      c.beginPath();
+      c.moveTo(-18, 6);
+      c.quadraticCurveTo(-36, 12, -40, 48);
+      c.lineTo(-42, 118); c.lineTo(-26, 118); c.lineTo(-24, 58);
+      c.lineTo(-26, 162); c.lineTo(26, 162); c.lineTo(24, 58);
+      c.lineTo(26, 118); c.lineTo(42, 118); c.lineTo(40, 48);
+      c.quadraticCurveTo(36, 12, 18, 6);
+      c.closePath();
+      c.fill(); c.stroke();
+      // Lapel seam & brass buttons
+      c.strokeStyle = '#334155'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(0, 14); c.lineTo(0, 154); c.stroke();
+      c.fillStyle = '#c29b48';
+      [48, 72, 96].forEach((by) => { c.beginPath(); c.arc(-5, by, 2.2, 0, Math.PI * 2); c.fill(); });
+      c.restore();
+
+      // Captain's wooden bunk bed with pillow & folded wool quilt (bottom-left)
+      c.fillStyle = '#3b2416'; c.strokeStyle = INK; c.lineWidth = 2.8;
+      c.fillRect(10, 492, 248, 130); c.strokeRect(10, 492, 248, 130);
+      // Wood bed posts & recessed panel
+      c.fillStyle = '#29170d';
+      c.fillRect(24, 558, 220, 48); c.strokeRect(24, 558, 220, 48);
+      // Pillow
+      c.fillStyle = '#d6cbb8';
+      c.beginPath(); c.roundRect(22, 498, 68, 34, 14); c.fill(); c.stroke();
+      // Rumpled wool blanket
+      c.fillStyle = '#6c5a49';
+      c.beginPath(); c.roundRect(78, 496, 170, 56, 12); c.fill(); c.stroke();
+      c.strokeStyle = '#4e3f32'; c.lineWidth = 2;
+      c.beginPath(); c.moveTo(115, 502); c.quadraticCurveTo(138, 526, 118, 548); c.stroke();
+      c.beginPath(); c.moveTo(182, 502); c.quadraticCurveTo(205, 522, 188, 548); c.stroke();
+
+      // Wooden dining table & unattended tin mug (right)
+      c.fillStyle = '#4e3120'; c.strokeStyle = INK; c.lineWidth = 3;
+      c.fillRect(282, 556, 228, 22); c.strokeRect(282, 556, 228, 22);
+      c.fillRect(318, 578, 22, 112); c.strokeRect(318, 578, 22, 112);
+      c.fillRect(458, 578, 22, 112); c.strokeRect(458, 578, 22, 112);
+      // Unattended tin cup with handle & rim
+      c.fillStyle = '#94a3b8'; c.strokeStyle = INK; c.lineWidth = 2;
+      c.fillRect(366, 524, 26, 32); c.strokeRect(366, 524, 26, 32);
+      c.beginPath(); c.arc(394, 540, 8, -Math.PI * 0.5, Math.PI * 0.5); c.stroke();
+      c.fillStyle = '#cbd5e1';
+      c.beginPath(); c.ellipse(379, 524, 13, 3.5, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+
+      // Multi-loop flat coiled hemp rope resting on cabin floor!
+      c.save();
+      c.translate(168, 672);
+      [ [58, 17, '#705d42'], [44, 13, '#8b7453'], [30, 9, '#a08762'], [16, 5, '#7e6949'] ].forEach(([rx, ry, col]) => {
+        c.strokeStyle = INK; c.lineWidth = 8.5;
+        c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); c.stroke();
+        c.strokeStyle = col; c.lineWidth = 5;
+        c.beginPath(); c.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); c.stroke();
+      });
+      c.restore();
+
+      // === BIGGER SWINGING BRASS OIL LANTERN WITH LIVE WARM FLICKER! ===
+      const swing = Math.sin(t * 1.65) * 0.20;
+      c.save();
+      c.translate(310, 146);
+      c.rotate(swing);
+      c.strokeStyle = '#201812'; c.lineWidth = 3.5;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(0, 92); c.stroke();
+      // Curved brass carrying bail
+      c.strokeStyle = '#b48a3e'; c.lineWidth = 3.2;
+      c.beginPath(); c.arc(0, 108, 22, Math.PI, 0); c.stroke();
+      // Lantern glow halo
+      const fl = 0.86 + 0.14 * Math.sin(t * 9.3);
+      const lg = c.createRadialGradient(0, 134, 8, 0, 134, 275 * fl);
+      lg.addColorStop(0, 'rgba(255,205,105,0.58)');
+      lg.addColorStop(0.5, 'rgba(255,150,45,0.18)');
+      lg.addColorStop(1, 'rgba(255,130,20,0)');
+      c.fillStyle = lg;
+      c.beginPath(); c.arc(0, 134, 275, 0, Math.PI * 2); c.fill();
+      // Brass dome cap, glass globe & base
+      c.fillStyle = '#b48a3e'; c.strokeStyle = INK; c.lineWidth = 2.4;
+      c.beginPath(); c.roundRect(-22, 98, 44, 12, 4); c.fill(); c.stroke();
+      c.beginPath(); c.roundRect(-24, 152, 48, 12, 4); c.fill(); c.stroke();
+      c.fillStyle = 'rgba(255,222,128,0.92)';
+      c.beginPath(); c.roundRect(-16, 110, 32, 42, 6); c.fill(); c.stroke();
+      // Protective side wire bars
+      c.strokeStyle = '#5c461f'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(-16, 110); c.lineTo(-16, 152); c.moveTo(16, 110); c.lineTo(16, 152); c.stroke();
+      // Animated flame flicker
+      c.fillStyle = '#fff9c4';
+      c.beginPath();
+      c.ellipse(Math.sin(t * 14) * 1.8, 134, 6, 13 * fl, 0, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+
+      // Floating dust motes
+      particles.slice(0, 50).forEach((pt) => {
+        const dx = ((pt.x + Math.sin(t * 0.4 + pt.p) * 0.04) % 1 + 1) % 1 * W;
+        const dy = ((pt.y - t * pt.s * 0.04) % 1 + 1) % 1 * 680;
+        c.fillStyle = 'rgba(255,230,175,0.42)';
+        c.beginPath(); c.arc(dx, dy, pt.r, 0, Math.PI * 2); c.fill();
+      });
+      c.restore();
+    }
+
+    // === SCENE 5: CLUES — LOGBOOK, COMPASS & INVESTIGATORS ===
+    function scene5Clues(c, t, localT, dur) {
+      // Dark moody cabin background with faint wood plank lines
+      const bg = c.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, '#101620'); bg.addColorStop(0.58, '#281c14'); bg.addColorStop(1, '#120b07');
+      c.fillStyle = bg; c.fillRect(0, 0, W, H);
+      c.strokeStyle = 'rgba(12,8,5,0.45)'; c.lineWidth = 2;
+      for (let x = 0; x <= W; x += 54) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 470); c.stroke(); }
+
+      // Two silhouetted animated 1872 investigators examining the dim room!
+      const pan = Math.sin(t * 1.1) * 58;
+      // Moving warm lantern cone sweeping across cabin wall!
+      const cone = c.createRadialGradient(210 + pan, 300, 12, 210 + pan, 300, 225);
+      cone.addColorStop(0, 'rgba(255,205,115,0.32)');
+      cone.addColorStop(1, 'rgba(255,180,80,0)');
+      c.fillStyle = cone; c.fillRect(0, 50, W, 480);
+
+      // Investigator 1 & 2 with subtle warm lantern rim light
+      [[150, 495, 0], [380, 495, 2.1]].forEach(([ix, iy, ph], idx) => {
+        const nod = Math.sin(t * 1.8 + ph) * 5;
+        c.save();
+        c.translate(ix, iy);
+        c.fillStyle = '#0e131b';
+        c.strokeStyle = idx === 0 ? 'rgba(255,205,115,0.32)' : 'rgba(255,205,115,0.18)';
+        c.lineWidth = 2.4;
+        // Shoulders & coat
+        c.beginPath(); c.roundRect(-42, -145 + nod * 0.4, 84, 155, 28); c.fill(); c.stroke();
+        // Head + peaked cap
+        c.beginPath(); c.arc(0, -172 + nod, 26, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.beginPath(); c.ellipse(idx === 0 ? 6 : -6, -188 + nod, 32, 10, 0, 0, Math.PI * 2); c.fill();
+        c.fillRect(-24, -204 + nod, 48, 16);
+        if (idx === 0) {
+          // Arm holding warm swinging lantern
+          c.strokeStyle = '#0e131b'; c.lineWidth = 14; c.lineCap = 'round';
+          c.beginPath(); c.moveTo(32, -120); c.lineTo(68 + pan * 0.35, -148); c.stroke();
+          c.fillStyle = '#facc15';
+          c.beginPath(); c.arc(70 + pan * 0.35, -124, 9, 0, Math.PI * 2); c.fill();
+        }
+        c.restore();
+      });
+
+      // Foreground mahogany captain's desk
+      const dg = c.createLinearGradient(0, 470, 0, H);
+      dg.addColorStop(0, '#4f3220'); dg.addColorStop(0.5, '#331e12'); dg.addColorStop(1, '#1a0f08');
+      c.fillStyle = dg; c.fillRect(0, 470, W, H - 470);
+      c.strokeStyle = '#1b0f08'; c.lineWidth = 4;
+      c.beginPath(); c.moveTo(0, 470); c.lineTo(W, 470); c.stroke();
+
+      // Open antique leather ship's logbook with fluttering page!
+      c.save();
+      c.translate(300, 600);
+      c.rotate(-0.08);
+      c.fillStyle = '#472515'; c.strokeStyle = INK; c.lineWidth = 3;
+      c.fillRect(-132, -74, 264, 148); c.strokeRect(-132, -74, 264, 148);
+      c.fillStyle = '#e5d4b1';
+      c.fillRect(-120, -64, 118, 128); c.strokeRect(-120, -64, 118, 128);
+      c.fillRect(2, -64, 118, 128); c.strokeRect(2, -64, 118, 128);
+      c.strokeStyle = 'rgba(72,48,28,0.62)'; c.lineWidth = 1.6;
+      for (let ly = -44; ly <= 44; ly += 15) {
+        c.beginPath();
+        c.moveTo(-106, ly); c.lineTo(-18, ly - 1);
+        c.moveTo(16, ly); c.lineTo(100, ly + 1);
+        c.stroke();
+      }
+      // Subtle cursive log header date
+      c.fillStyle = 'rgba(72,42,20,0.72)';
+      c.font = 'italic 700 10px Georgia, serif';
+      c.textAlign = 'left';
+      c.fillText('Nov. 1872', -106, -50);
+      const lift = 6 + Math.sin(t * 2.2) * 5;
+      c.fillStyle = '#f2e4c7';
+      c.beginPath();
+      c.moveTo(92, 64); c.lineTo(120, 64); c.lineTo(120, 32);
+      c.quadraticCurveTo(100, 42 - lift, 92, 64);
+      c.fill();
+      c.restore();
+
+      // Brass magnifying glass resting across logbook edge
+      c.save();
+      c.translate(415, 650);
+      c.rotate(0.55);
+      c.fillStyle = '#3b2416'; c.strokeStyle = INK; c.lineWidth = 2.4;
+      c.fillRect(-7, 26, 14, 52); c.strokeRect(-7, 26, 14, 52);
+      c.strokeStyle = '#c29b48'; c.lineWidth = 7;
+      c.fillStyle = 'rgba(185,220,245,0.28)';
+      c.beginPath(); c.arc(0, 0, 28, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.restore();
+
+      // === ANTIQUE BRASS COMPASS WITH N/E/S/W & LIVE OSCILLATING NEEDLE! ===
+      const cx = 112, cy = 620, cr = 64;
+      c.save();
+      c.translate(cx, cy);
+      c.fillStyle = '#b48a3e'; c.strokeStyle = INK; c.lineWidth = 3.5;
+      c.beginPath(); c.arc(0, 0, cr, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#f5e8cc';
+      c.beginPath(); c.arc(0, 0, cr - 10, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.strokeStyle = '#332418'; c.lineWidth = 1.8;
+      for (let a = 0; a < 12; a++) {
+        const ang = (a * Math.PI) / 6;
+        c.beginPath();
+        c.moveTo(Math.cos(ang) * (cr - 20), Math.sin(ang) * (cr - 20));
+        c.lineTo(Math.cos(ang) * (cr - 11), Math.sin(ang) * (cr - 11));
+        c.stroke();
+      }
+      c.fillStyle = '#3b2816'; c.font = '700 11px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('N', 0, -34); c.fillText('S', 0, 34); c.fillText('E', 34, 0); c.fillText('W', -34, 0);
+      const needleAng = Math.sin(t * 1.45) * 0.95 + Math.sin(t * 3.1) * 0.25 - 0.6;
+      c.save();
+      c.rotate(needleAng);
+      c.fillStyle = '#b91c1c';
+      c.beginPath(); c.moveTo(0, -38); c.lineTo(6.5, 0); c.lineTo(-6.5, 0); c.closePath(); c.fill();
+      c.fillStyle = '#1e293b';
+      c.beginPath(); c.moveTo(0, 38); c.lineTo(6.5, 0); c.lineTo(-6.5, 0); c.closePath(); c.fill();
+      c.fillStyle = '#eab308';
+      c.beginPath(); c.arc(0, 0, 5, 0, Math.PI * 2); c.fill();
+      c.restore();
+      c.restore();
+    }
+
+    // === SCENE 6: VIOLENT STORM & THEORIES ===
+    function scene6Storm(c, t, localT, dur) {
+      drawSkyClouds(c, t, '#070b12', '#172230', '#2d3b4c', '#5e7084', 2.6);
+
+      // Synced jagged lightning bolts & subtle sky flash (localT ~1.3, 4.8, 7.6)
+      const strikes = [
+        { t: 1.3, x: 405 },
+        { t: 4.8, x: 145 },
+        { t: 7.6, x: 360 },
+      ];
+      let flash = 0;
+      strikes.forEach((st) => {
+        const d = Math.abs(localT - st.t);
+        if (d < 0.22) {
+          const k = 1 - d / 0.22;
+          flash = Math.max(flash, k * 0.26);
+          c.save();
+          c.strokeStyle = `rgba(235,246,255,${k.toFixed(3)})`;
+          c.shadowColor = '#93c5fd';
+          c.shadowBlur = 22;
+          c.lineWidth = 4.5;
+          c.beginPath();
+          c.moveTo(st.x, 0);
+          c.lineTo(st.x - 28, 95);
+          c.lineTo(st.x + 22, 165);
+          c.lineTo(st.x - 36, 265);
+          c.lineTo(st.x + 12, 355);
+          c.lineTo(st.x - 16, 465);
+          c.stroke();
+          c.restore();
+        }
+      });
+
+      drawWaveLayer(c, 492, t, 14, 0.022, 3.0, '#132638', '#0a1622', '#b8d4ec', 0.44);
+
+      const shakeX = Math.sin(t * 9.2) * 4.5;
+      const shakeY = Math.cos(t * 7.8) * 3.5;
+      const sx = 270 + shakeX;
+      const yL = waveY(sx - 65, 558, t, 22, 0.017, 3.4);
+      const yR = waveY(sx + 65, 558, t, 22, 0.017, 3.4);
+      const pitch = Math.atan2(yR - yL, 130) * 1.15;
+
+      drawMaryCeleste(c, sx, (yL + yR) / 2 - 14 + shakeY, 1.24, pitch, t, { windPower: 2.3, wake: true, spray: true });
+
+      // Towering violent foreground waves + giant crashing foam arcs!
+      drawWaveLayer(c, 600, t, 24, 0.017, 3.8, '#0c1f2e', '#050f19', '#e6f4ff', 0.65);
+      drawWaveLayer(c, 680, t, 20, 0.014, 4.3, '#081520', '#03080e', '#f0f8ff', 0.58);
+
+      // Slanted heavy driving rain!
+      c.save();
+      c.strokeStyle = 'rgba(210,230,248,0.42)';
+      c.lineWidth = 1.7;
+      particles.forEach((pt) => {
+        const rx = ((pt.x - t * 0.42) % 1 + 1) % 1 * W;
+        const ry = ((pt.y + t * 1.85) % 1) * H;
+        c.beginPath(); c.moveTo(rx, ry); c.lineTo(rx - 14, ry + 36); c.stroke();
+      });
+      c.restore();
+
+      if (flash > 0) {
+        c.fillStyle = `rgba(215,235,255,${flash.toFixed(3)})`;
+        c.fillRect(0, 0, W, H);
+      }
+    }
+
+    // === SCENE 7: EMPTY LIFEBOAT DAVITS & LOST CREW ===
+    function scene7EmptyDavits(c, t, localT, dur) {
+      drawSkyClouds(c, t, '#2c3d4c', '#5b6f80', '#8fa3b3', '#cad8e2', 0.6);
+
+      // Vast endless lonely Atlantic Ocean rolling behind the empty rail
+      drawWaveLayer(c, 450, t, 6, 0.02, 1.4, '#294256', '#162938', '#bdd4e6', 0.28);
+      drawWaveLayer(c, 505, t, 10, 0.017, 1.9, '#1f3648', '#101f2c', '#d0e2f0', 0.34);
+      drawWaveLayer(c, 568, t, 13, 0.014, 2.3, '#162b3b', '#0a1621', '#e2eff8', 0.38);
+      drawFogBanks(c, t * 0.7, 0.9, 340, 560);
+
+      // Empty weathered wooden deck & empty curved IRON LIFEBOAT DAVITS swinging empty hooks!
+      const sway = Math.sin(t * 1.25) * 6;
+      c.save();
+      c.translate(0, sway);
+      // Deck edge & railing
+      c.fillStyle = '#3b281c'; c.strokeStyle = INK; c.lineWidth = 3;
+      c.fillRect(-10, 622, W + 20, 360);
+      c.fillStyle = '#523828';
+      c.fillRect(-10, 588, W + 20, 26); c.strokeRect(-10, 588, W + 20, 26);
+
+      // Empty wooden lifeboat cradle chocks (nothing sitting in them!)
+      [175, 365].forEach((cx) => {
+        c.fillStyle = '#5b3f2d';
+        c.beginPath();
+        c.moveTo(cx - 26, 635); c.lineTo(cx - 10, 608); c.quadraticCurveTo(cx, 626, cx + 10, 608);
+        c.lineTo(cx + 26, 635); c.closePath();
+        c.fill(); c.stroke();
+      });
+
+      // Two curved iron davit cranes + freely swinging EMPTY pulley hooks & dangling frayed ropes!
+      [148, 392].forEach((dx, i) => {
+        c.save();
+        c.strokeStyle = '#1f252d'; c.lineWidth = 14; c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(dx, 610);
+        c.lineTo(dx, 350);
+        c.quadraticCurveTo(dx, 260, dx + (i === 0 ? 38 : -38), 245);
+        c.stroke();
+        // Metallic edge highlight
+        c.strokeStyle = '#55606e'; c.lineWidth = 3;
+        c.beginPath();
+        c.moveTo(dx - 3, 605); c.lineTo(dx - 3, 352);
+        c.quadraticCurveTo(dx - 3, 266, dx + (i === 0 ? 36 : -36), 249);
+        c.stroke();
+
+        // Hanging swinging hemp rope & empty iron hook!
+        const hookX = dx + (i === 0 ? 38 : -38);
+        const swingAng = Math.sin(t * 2.1 + i * 1.4) * 0.14;
+        c.save();
+        c.translate(hookX, 248);
+        c.rotate(swingAng);
+        c.strokeStyle = '#a08762'; c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(-4, 0); c.lineTo(-4, 152);
+        c.moveTo(4, 0); c.lineTo(4, 152);
+        c.stroke();
+        // Pulley block
+        c.fillStyle = '#5a3d27'; c.strokeStyle = INK; c.lineWidth = 2.4;
+        c.beginPath(); c.roundRect(-12, 146, 24, 30, 8); c.fill(); c.stroke();
+        // Empty iron hook!
+        c.strokeStyle = '#2c333c'; c.lineWidth = 5;
+        c.beginPath(); c.moveTo(0, 176); c.lineTo(0, 196); c.arc(-7, 200, 9, 0, Math.PI * 1.15); c.stroke();
+        c.restore();
+        c.restore();
+      });
+
+      // Slack rope drifting horizontally between the empty davits
+      c.strokeStyle = '#8b7352'; c.lineWidth = 3.2;
+      c.beginPath();
+      c.moveTo(186, 248); c.quadraticCurveTo(270, 310 + Math.sin(t * 2.1) * 10, 354, 248);
+      c.stroke();
+      c.restore();
+    }
+
+    // === SCENE 8: VANISHING INTO FOG + GOLDEN ENDING CARD ===
+    function scene8FogFinale(c, t, localT, dur) {
+      const p = Math.max(0, Math.min(1, localT / Math.max(0.1, dur)));
+      drawSkyClouds(c, t, '#182430', '#415566', '#8398a8', '#bfd0dc', 0.55);
+
+      drawWaveLayer(c, 480, t, 5, 0.022, 1.3, '#22384a', '#122230', '#bdd4e6', 0.25);
+
+      // Mary Celeste slowly receding smaller and disappearing straight into swirling fog!
+      const recede = Math.max(0.28, 1.0 - p * 0.72);
+      const sx = 270;
+      const sy = waveY(sx, 535 - p * 26, t, 6, 0.019, 1.7) - 10 * recede;
+      const pitch = Math.sin(t * 1.8) * 0.04;
+      const shipFade = Math.max(0, 1 - Math.max(0, (p - 0.15) / 0.55));
+      drawMaryCeleste(c, sx, sy, 0.92 * recede, pitch, t, { windPower: 0.6, wake: true, spray: false, opacity: shipFade });
+
+      drawWaveLayer(c, 558, t, 9, 0.017, 2.0, '#142636', '#09141f', '#cde0ef', 0.30);
+      drawFogBanks(c, t * 0.8, 1.4 + p * 1.6, 300, 620);
+
+      // Thick enveloping fog gradually fades scene to pure dark night
+      const fogWrap = Math.min(0.95, Math.pow(Math.max(0, (p - 0.12) / 0.58), 1.45) * 0.95);
+      c.fillStyle = `rgba(6,11,18,${fogWrap.toFixed(3)})`;
+      c.fillRect(0, 0, W, H);
+
+      // Epic golden serif ending card emerging seamlessly from the dark fog!
+      if (p > 0.44) {
+        const ta = Math.min(1, (p - 0.44) / 0.18) * (p > 0.93 ? Math.max(0, (1 - p) / 0.07) : 1);
+        c.save();
+        c.globalAlpha = ta;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+
+        const aura = c.createRadialGradient(W / 2, H * 0.48, 15, W / 2, H * 0.48, 250);
+        aura.addColorStop(0, 'rgba(234,179,8,0.18)');
+        aura.addColorStop(0.55, 'rgba(234,179,8,0.05)');
+        aura.addColorStop(1, 'rgba(234,179,8,0)');
+        c.fillStyle = aura;
+        c.fillRect(0, 0, W, H);
+
+        const rw = 120 + (p - 0.44) * 140;
+        const rg = c.createLinearGradient(W / 2 - rw, 0, W / 2 + rw, 0);
+        rg.addColorStop(0, 'rgba(248,214,109,0)');
+        rg.addColorStop(0.5, 'rgba(248,214,109,0.92)');
+        rg.addColorStop(1, 'rgba(248,214,109,0)');
+        c.fillStyle = rg;
+        c.fillRect(W / 2 - rw, H * 0.48 - 96, rw * 2, 2);
+        c.fillRect(W / 2 - rw, H * 0.48 + 94, rw * 2, 2);
+
+        c.shadowColor = 'rgba(234,179,8,0.45)';
+        c.shadowBlur = 18;
+        const tg = c.createLinearGradient(0, H * 0.48 - 65, 0, H * 0.48 + 65);
+        tg.addColorStop(0, '#FFF1B8');
+        tg.addColorStop(0.5, '#F5C954');
+        tg.addColorStop(1, '#B8860B');
+        c.fillStyle = tg;
+
+        c.font = '700 28px Georgia, "Times New Roman", serif';
+        c.fillText('WHAT REALLY HAPPENED', W / 2, H * 0.48 - 44);
+        c.font = '700 38px Georgia, "Times New Roman", serif';
+        c.fillText('TO THE', W / 2, H * 0.48 + 4);
+        c.font = '700 44px Georgia, "Times New Roman", serif';
+        c.fillText('MARY CELESTE?', W / 2, H * 0.48 + 52);
+
+        c.shadowBlur = 8;
+        c.shadowColor = 'rgba(0,0,0,0.9)';
+        c.font = '600 13px sans-serif';
+        c.fillStyle = 'rgba(226,232,240,0.78)';
+        c.fillText('1872  ·  UNSOLVED MARITIME MYSTERY', W / 2, H * 0.48 + 128);
+        c.fillStyle = 'rgba(248,214,109,0.85)';
+        c.fillText('LifeTales3D  ·  @LifeTales3D-v6n', W / 2, H * 0.48 + 156);
+        c.restore();
+      }
+    }
+
+    const SCENES = {
+      ghost: scene1GhostShip,
+      ny: scene2NewYork,
+      discovery: scene3Discovery,
+      cabin: scene4EmptyCabin,
+      clues: scene5Clues,
+      storm: scene6Storm,
+      davits: scene7EmptyDavits,
+      finale: scene8FogFinale,
+    };
+
+    function drawTag(c, tag, localT, dur) {
+      if (!tag) return;
+      const inT = 0.35, hold = Math.min(dur - 0.9, 3.6);
+      if (localT < inT || localT > hold + 0.6) return;
+      const a = localT < inT + 0.4 ? (localT - inT) / 0.4 : (localT > hold ? Math.max(0, 1 - (localT - hold) / 0.6) : 1);
+      c.save();
+      c.globalAlpha = a;
+      c.fillStyle = 'rgba(7,12,20,0.58)';
+      c.beginPath(); c.roundRect(22, 42, 232, 34, 8); c.fill();
+      c.fillStyle = '#F5C954';
+      c.fillRect(22, 42, 4, 34);
+      c.font = '700 13px Georgia, "Times New Roman", serif';
+      c.fillStyle = '#F8D66D';
+      c.textAlign = 'left'; c.textBaseline = 'middle';
+      c.fillText(tag, 36, 59);
+      c.restore();
+    }
+
+    function drawCaptions(c, shot, localT) {
+      const text = (shot.caption || '').trim();
+      if (!text) return;
+      if (shot.scene === 'finale' && localT > shot.duration * 0.44) return;
+
+      const words = text.split(/\s+/);
+      const wb = Array.isArray(shot.wordTimings) && shot.wordTimings.length ? shot.wordTimings : null;
+      const vt = localT - (shot.voDelay || 0.28);
+      if (vt < -0.2) return;
+
+      let act = 0;
+      if (wb) {
+        let found = 0;
+        for (let i = 0; i < wb.length; i++) if (vt >= wb[i][0]) found = i;
+        act = Math.min(words.length - 1, Math.round((found / Math.max(1, wb.length - 1)) * (words.length - 1)));
+      } else {
+        act = Math.min(words.length - 1, Math.max(0, Math.floor((vt / Math.max(0.1, shot.duration - 1.0)) * words.length)));
+      }
+
+      const endCut = shot.scene === 'finale' ? shot.duration * 0.44 : shot.duration - 0.25;
+      const fade = Math.min(1, Math.min((vt + 0.2) / 0.25, Math.max(0, (endCut - localT) / 0.35)));
+      if (fade <= 0.02) return;
+
+      const chunkSize = 4;
+      const cs = Math.floor(act / chunkSize) * chunkSize;
+      const chunk = words.slice(cs, cs + chunkSize);
+
+      c.save();
+      c.globalAlpha = fade;
+      const cy = 758; // Clean Shorts UI safe zone above bottom icons!
+      const bg = c.createRadialGradient(W / 2, cy, 18, W / 2, cy, 270);
+      bg.addColorStop(0, 'rgba(0,0,0,0.68)');
+      bg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = bg;
+      c.fillRect(0, cy - 72, W, 144);
+
+      c.font = '900 29px "Arial Black", Impact, sans-serif';
+      c.textBaseline = 'middle';
+      const gap = 10;
+
+      const renderLine = (lwWords, sIdx, yPos) => {
+        const ws = lwWords.map((w) => c.measureText(w).width);
+        const tot = ws.reduce((a, b) => a + b, 0) + gap * (lwWords.length - 1);
+        const sc = tot > 460 ? 460 / tot : 1;
+        c.save();
+        c.translate(W / 2, yPos);
+        c.scale(sc, sc);
+        let x = -tot / 2;
+        lwWords.forEach((word, i) => {
+          const isAct = (sIdx + i) === act;
+          c.save();
+          c.translate(x + ws[i] / 2, 0);
+          if (isAct) c.scale(1.08, 1.08);
+          c.textAlign = 'center';
+          c.lineJoin = 'round';
+          c.lineWidth = 6.5;
+          c.strokeStyle = 'rgba(0,0,0,0.92)';
+          c.strokeText(word, 0, 0);
+          c.fillStyle = isAct ? '#FFD64D' : '#FFFFFF';
+          c.fillText(word, 0, 0);
+          c.restore();
+          x += ws[i] + gap;
+        });
+        c.restore();
+      };
+
+      const widths = chunk.map((w) => c.measureText(w).width);
+      const totalW = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+      if (totalW > 430 && chunk.length > 1) {
+        const half = Math.ceil(chunk.length / 2);
+        renderLine(chunk.slice(0, half), cs, cy - 20);
+        renderLine(chunk.slice(half), cs + half, cy + 20);
+      } else {
+        renderLine(chunk, cs, cy);
+      }
+      c.restore();
+    }
+
+    function drawBranding(c, alpha = 0.80) {
+      if (!logoImg) return;
+      c.save();
+      c.globalAlpha = alpha;
+      c.drawImage(logoImg, W / 2 - 64, H - 96, 30, 30);
+      c.font = '700 14px sans-serif';
+      c.fillStyle = 'rgba(248,214,109,0.94)';
+      c.textAlign = 'left'; c.textBaseline = 'middle';
+      c.shadowColor = 'rgba(0,0,0,0.9)'; c.shadowBlur = 6;
+      c.fillText('LifeTales3D', W / 2 - 28, H - 81);
+      c.restore();
+    }
+
+    function renderSceneOnly(c, shot, t, localT) {
+      const fn = SCENES[shot.scene] || scene1GhostShip;
+      fn(c, t, localT, shot.duration);
+    }
+
+    function renderFrame(t) {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.fillStyle = '#04080e';
+      ctx.fillRect(0, 0, W, H);
+
+      let acc = 0, idx = 0, localT = 0;
+      for (let i = 0; i < shots.length; i++) {
+        if (t < acc + shots[i].duration || i === shots.length - 1) {
+          idx = i;
+          localT = Math.max(0, Math.min(shots[i].duration, t - acc));
+          break;
+        }
+        acc += shots[i].duration;
+      }
+
+      const shot = shots[idx];
+      const xfade = 0.55;
+      if (idx > 0 && localT < xfade) {
+        const prev = shots[idx - 1];
+        renderSceneOnly(ctx, prev, t, prev.duration);
+        ctx.save();
+        ctx.globalAlpha = localT / xfade;
+        renderSceneOnly(ctx, shot, t, localT);
+        ctx.restore();
+      } else {
+        renderSceneOnly(ctx, shot, t, localT);
+      }
+
+      // Soft cinematic frame vignette
+      const vig = ctx.createRadialGradient(W / 2, H / 2, 180, W / 2, H / 2, 590);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.44)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+
+      drawTag(ctx, shot.tag, localT, shot.duration);
+      drawCaptions(ctx, shot, localT);
+      drawBranding(ctx, shot.scene === 'finale' && localT > shot.duration * 0.44 ? 0 : 0.80);
+
+      // Opening fade in
+      if (t < 0.65) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - t / 0.65).toFixed(3)})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+      ctx.restore();
+    }
+
+    function renderThumbnail() {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      scene1GhostShip(ctx, 2.4, 3.5, 9.0);
+
+      const tg = ctx.createLinearGradient(0, 0, 0, 390);
+      tg.addColorStop(0, 'rgba(4,10,18,0.88)');
+      tg.addColorStop(1, 'rgba(4,10,18,0)');
+      ctx.fillStyle = tg; ctx.fillRect(0, 0, W, 390);
+
+      const bg = ctx.createLinearGradient(0, 620, 0, H);
+      bg.addColorStop(0, 'rgba(4,10,18,0)');
+      bg.addColorStop(0.55, 'rgba(4,10,18,0.72)');
+      bg.addColorStop(1, 'rgba(4,10,18,0.92)');
+      ctx.fillStyle = bg; ctx.fillRect(0, 620, W, H - 620);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#F5C954';
+      ctx.font = '800 22px sans-serif';
+      ctx.fillText('1872 GHOST SHIP MYSTERY', W / 2, 128);
+
+      ctx.shadowColor = 'rgba(0,0,0,0.95)';
+      ctx.shadowBlur = 18;
+      ctx.font = '900 68px Georgia, "Times New Roman", serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('THE MARY', W / 2, 210);
+      ctx.fillStyle = '#FFD64D';
+      ctx.fillText('CELESTE', W / 2, 286);
+
+      ctx.font = '900 34px "Arial Black", sans-serif';
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillText('10 VANISHED.', W / 2, 742);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('EMPTY SHIP!', W / 2, 788);
+
+      ctx.shadowBlur = 0;
+      drawBranding(ctx, 0.92);
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    window.__ANIM__ = {
+      setShots: (s) => { shots = s; },
+      loadLogo: (u) => new Promise((res) => {
+        const im = new Image();
+        im.onload = () => { logoImg = im; res(true); };
+        im.onerror = () => res(false);
+        im.src = u;
+      }),
+      setSize: (w, h) => { canvas.width = w; canvas.height = h; },
+      renderFrameToDataUrl: (t, q = 0.90) => { renderFrame(t); return canvas.toDataURL('image/jpeg', q); },
+      renderThumbnailDataUrl: () => renderThumbnail()
+    };
+  })();
+  </script>
+</body>
+</html>
