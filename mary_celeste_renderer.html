@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>The Mystery of the Mary Celeste — Full HD 1080p Documentary</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #000; overflow: hidden; }
+    canvas { display: block; width: 100vw; height: auto; margin: 0 auto; }
+  </style>
+</head>
+<body>
+  <canvas id="stage" width="1920" height="1080"></canvas>
+  <script>
+  (() => {
+    'use strict';
+
+    const W = 1920;
+    const H = 1080;
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    let shots = [];
+    let images = {};
+    let logoImg = null;
+
+    // Deterministic particles for rain, dust motes, mist wisps & film grain scratches
+    const particles = Array.from({ length: 140 }, (_, i) => ({
+      x: ((i * 73.137) % 100) / 100,
+      y: ((i * 41.773) % 100) / 100,
+      r: 1.4 + (i % 5) * 0.9,
+      speed: 0.014 + (i % 7) * 0.008,
+      phase: i * 1.37
+    }));
+
+    const fogBanks = Array.from({ length: 6 }, (_, i) => ({
+      yFrac: 0.44 + (i % 3) * 0.17,
+      speed: 18 + (i % 4) * 11,
+      rx: 460 + (i % 3) * 180,
+      ry: 150 + (i % 2) * 70,
+      offset: i * 470,
+      alpha: 0.14 + (i % 3) * 0.04
+    }));
+
+    function drawCoverImage(c, img, motion, p, alpha, t, opts = {}) {
+      if (!img) return;
+      c.save();
+      c.globalAlpha = alpha;
+
+      let scale = 1.05, ox = 0, oy = 0, rot = 0;
+      if (motion === 'zoomIn') { scale = 1.02 + p * 0.10; }
+      else if (motion === 'zoomInSlow') { scale = 1.02 + p * 0.07; }
+      else if (motion === 'zoomOut') { scale = 1.13 - p * 0.10; }
+      else if (motion === 'panRight') { scale = 1.10; ox = -55 + p * 110; }
+      else if (motion === 'panLeft') { scale = 1.10; ox = 55 - p * 110; }
+      else if (motion === 'panUp') { scale = 1.09; oy = 32 - p * 64; }
+      else if (motion === 'storm') {
+        scale = 1.09 + p * 0.06;
+        ox = Math.sin(t * 2.1) * 10 + Math.sin(t * 9.5) * 3;
+        oy = Math.cos(t * 1.6) * 8 + Math.cos(t * 7.2) * 2.5;
+        rot = Math.sin(t * 1.35) * 0.011;
+      } else if (motion === 'aerial') {
+        scale = 1.12 - p * 0.08;
+        ox = Math.sin(p * Math.PI * 0.5) * -18;
+      } else if (motion === 'fogDrift') {
+        scale = 1.03 + p * 0.09;
+        oy = -p * 16;
+      }
+
+      if (opts.filter) c.filter = opts.filter;
+
+      const iw = img.naturalWidth || img.width;
+      const ih = img.naturalHeight || img.height;
+      const cover = Math.max(W / iw, H / ih) * scale;
+      const dw = iw * cover;
+      const dh = ih * cover;
+
+      c.translate(W / 2 + ox, H / 2 + oy);
+      if (rot !== 0) c.rotate(rot);
+      c.drawImage(img, -dw / 2, -dh / 2, dw, dh);
+      c.restore();
+    }
+
+    function drawFogBanks(c, t, strength) {
+      c.save();
+      fogBanks.forEach((b) => {
+        const span = W + b.rx * 2.2;
+        const cx = ((t * b.speed + b.offset) % span) - b.rx * 1.1;
+        const cy = H * b.yFrac + Math.sin(t * 0.32 + b.offset) * 18;
+        c.save();
+        c.translate(cx, cy);
+        c.scale(1, b.ry / b.rx);
+        const g = c.createRadialGradient(0, 0, 20, 0, 0, b.rx);
+        g.addColorStop(0, `rgba(195,212,226,${(b.alpha * strength).toFixed(3)})`);
+        g.addColorStop(0.55, `rgba(175,196,214,${(b.alpha * 0.55 * strength).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(175,196,214,0)');
+        c.fillStyle = g;
+        c.beginPath();
+        c.arc(0, 0, b.rx, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+      });
+      c.restore();
+    }
+
+    function drawAtmosphere(c, fx, t, localT, dur, alpha) {
+      c.save();
+      c.globalAlpha = alpha;
+      const p = Math.max(0, Math.min(1, localT / Math.max(0.1, dur)));
+
+      if (fx === 'fog_ocean') {
+        drawFogBanks(c, t, 1.15);
+        // Subtle drifting sea mist specks
+        particles.slice(0, 45).forEach((pt) => {
+          const x = ((pt.x + t * 0.032) % 1) * W;
+          const y = (0.42 + pt.y * 0.55) * H;
+          c.fillStyle = 'rgba(215,230,242,0.16)';
+          c.beginPath();
+          c.arc(x, y, pt.r * 1.6, 0, Math.PI * 2);
+          c.fill();
+        });
+      } else if (fx === 'harbor_haze') {
+        // Soft morning shafts of golden-grey sunlight
+        c.fillStyle = 'rgba(255,232,188,0.055)';
+        for (let i = 0; i < 4; i++) {
+          const rx = 180 + i * 420 + Math.sin(t * 0.22 + i) * 35;
+          c.beginPath();
+          c.moveTo(rx, 0);
+          c.lineTo(rx + 180, 0);
+          c.lineTo(rx + 420, H);
+          c.lineTo(rx + 90, H);
+          c.closePath();
+          c.fill();
+        }
+        drawFogBanks(c, t * 0.5, 0.45);
+      } else if (fx === 'cabin_dust') {
+        // Subtle warm oil-lantern breathing flicker
+        const flicker = 0.05 + 0.035 * Math.sin(t * 6.4) + 0.02 * Math.sin(t * 15.1);
+        const lg = c.createRadialGradient(W * 0.78, H * 0.44, 40, W * 0.78, H * 0.44, 680);
+        lg.addColorStop(0, `rgba(255,180,82,${flicker.toFixed(3)})`);
+        lg.addColorStop(1, 'rgba(255,160,60,0)');
+        c.fillStyle = lg;
+        c.fillRect(0, 0, W, H);
+        // Dust motes drifting lazily
+        particles.slice(0, 62).forEach((pt) => {
+          const x = ((pt.x + Math.sin(t * 0.28 + pt.phase) * 0.025) % 1 + 1) % 1 * W;
+          const y = ((pt.y - t * pt.speed * 0.35) % 1 + 1) % 1 * H;
+          c.fillStyle = 'rgba(255,224,165,0.34)';
+          c.beginPath();
+          c.arc(x, y, pt.r * 0.9, 0, Math.PI * 2);
+          c.fill();
+        });
+      } else if (fx === 'storm') {
+        // Driving slanted rain
+        c.strokeStyle = 'rgba(210,228,245,0.30)';
+        c.lineWidth = 1.9;
+        particles.forEach((pt) => {
+          const x = ((pt.x - t * 0.24) % 1 + 1) % 1 * W;
+          const y = ((pt.y + t * 1.55) % 1) * H;
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x - 22, y + 66);
+          c.stroke();
+        });
+        drawFogBanks(c, t * 1.5, 0.75);
+        // Lightning flashes synced with thunder audio cues (localT ~1.3, 5.7, 8.1)
+        const flashes = [1.3, 5.7, 8.1];
+        let flashAmt = 0;
+        flashes.forEach((ft) => {
+          const d = Math.abs(localT - ft);
+          if (d < 0.16) flashAmt = Math.max(flashAmt, (1 - d / 0.16) * 0.36);
+          const d2 = Math.abs(localT - (ft + 0.17));
+          if (d2 < 0.10) flashAmt = Math.max(flashAmt, (1 - d2 / 0.10) * 0.18);
+        });
+        if (flashAmt > 0) {
+          c.fillStyle = `rgba(215,235,255,${flashAmt.toFixed(3)})`;
+          c.fillRect(0, 0, W, H);
+        }
+      } else if (fx === 'lonely_mist') {
+        drawFogBanks(c, t * 0.65, 1.0);
+        // Cold desaturated mist wash
+        const mw = c.createLinearGradient(0, 0, 0, H);
+        mw.addColorStop(0, 'rgba(155,175,192,0.08)');
+        mw.addColorStop(0.55, 'rgba(155,175,192,0.02)');
+        mw.addColorStop(1, 'rgba(8,16,24,0.22)');
+        c.fillStyle = mw;
+        c.fillRect(0, 0, W, H);
+      } else if (fx === 'aerial_vintage') {
+        drawFogBanks(c, t * 0.4, 0.55);
+        // Smooth transition into aged archival sepia film after p > 0.36
+        if (p > 0.34) {
+          const vp = Math.min(1, (p - 0.34) / 0.48);
+          // Warm archival border vignette
+          const vig = c.createRadialGradient(W / 2, H / 2, 340, W / 2, H / 2, 1140);
+          vig.addColorStop(0, 'rgba(60,40,20,0)');
+          vig.addColorStop(0.75, `rgba(48,32,16,${(vp * 0.42).toFixed(3)})`);
+          vig.addColorStop(1, `rgba(20,12,6,${(vp * 0.78).toFixed(3)})`);
+          c.fillStyle = vig;
+          c.fillRect(0, 0, W, H);
+
+          // Subtle archival paper/film tint
+          c.fillStyle = `rgba(175,136,84,${(vp * 0.14).toFixed(3)})`;
+          c.fillRect(0, 0, W, H);
+
+          // Occasional faint vertical 19th-century film scratches
+          const fIdx = Math.floor(t * 24);
+          if ((fIdx * 17) % 5 === 0) {
+            const sx = ((fIdx * 197.3) % W);
+            c.strokeStyle = `rgba(240,226,198,${(vp * 0.16).toFixed(3)})`;
+            c.lineWidth = 1.2;
+            c.beginPath();
+            c.moveTo(sx, 0);
+            c.lineTo(sx + ((fIdx % 3) - 1) * 4, H);
+            c.stroke();
+          }
+          // Subtle archival frame border
+          c.strokeStyle = `rgba(220,198,160,${(vp * 0.25).toFixed(3)})`;
+          c.lineWidth = 6;
+          c.strokeRect(32, 24, W - 64, H - 48);
+        }
+      } else if (fx === 'final_mystery') {
+        drawFogBanks(c, t * 0.75, 1.35 + p * 0.9);
+        // Thick enveloping fog swallowing the ship steadily
+        const fogCover = Math.min(0.88, Math.pow(p, 1.35) * 0.88);
+        const fg = c.createRadialGradient(W / 2, H * 0.52, 80, W / 2, H * 0.52, 1080);
+        fg.addColorStop(0, `rgba(130,148,164,${(fogCover * 0.55).toFixed(3)})`);
+        fg.addColorStop(1, `rgba(6,10,16,${Math.min(0.96, fogCover * 1.15).toFixed(3)})`);
+        c.fillStyle = fg;
+        c.fillRect(0, 0, W, H);
+      }
+
+      // Subtle documentary film grain specks
+      const seed = Math.floor(t * 24);
+      for (let g = 0; g < 28; g++) {
+        const gx = ((seed * 313 + g * 191.7) % W);
+        const gy = ((seed * 179 + g * 431.3) % H);
+        c.fillStyle = (g % 2 === 0) ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.04)';
+        c.fillRect(gx, gy, 2, 2);
+      }
+      c.restore();
+    }
+
+    function drawLocationTag(c, tag, localT, dur) {
+      if (!tag) return;
+      const inT = 0.55, holdEnd = Math.min(dur - 1.2, 4.6);
+      if (localT < inT || localT > holdEnd + 0.9) return;
+      let a = 1;
+      if (localT < inT + 0.6) a = (localT - inT) / 0.6;
+      else if (localT > holdEnd) a = Math.max(0, 1 - (localT - holdEnd) / 0.9);
+
+      c.save();
+      c.globalAlpha = a;
+      const x = 76, y = 78;
+      // Subtle vertical gold marker bar
+      c.fillStyle = '#EAB308';
+      c.fillRect(x, y - 22, 4, 46);
+
+      c.font = '700 22px Georgia, "Times New Roman", serif';
+      c.fillStyle = 'rgba(248, 224, 148, 0.96)';
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      c.shadowColor = 'rgba(0,0,0,0.9)';
+      c.shadowBlur = 10;
+      c.fillText(tag.top, x + 18, y - 9);
+
+      if (tag.sub) {
+        c.font = '500 16px sans-serif';
+        c.fillStyle = 'rgba(226, 234, 244, 0.86)';
+        c.fillText(tag.sub, x + 18, y + 16);
+      }
+      c.restore();
+    }
+
+    function drawSubtitles(c, shot, localT) {
+      const text = (shot.caption || '').trim();
+      if (!text) return;
+      // Hide subtitles on Scene 9 once the golden ending title card begins
+      if (shot.isFinal && localT > shot.duration - 4.8) return;
+
+      const words = text.split(/\s+/);
+      const wb = Array.isArray(shot.wordTimings) && shot.wordTimings.length ? shot.wordTimings : null;
+      const delay = shot.voDelay || 0.45;
+      const vt = localT - delay;
+      if (vt < -0.25) return;
+
+      let activeIdx = 0;
+      if (wb) {
+        let found = 0;
+        for (let i = 0; i < wb.length; i++) {
+          if (vt >= wb[i][0]) found = i;
+        }
+        activeIdx = Math.min(words.length - 1, Math.round((found / Math.max(1, wb.length - 1)) * (words.length - 1)));
+      } else {
+        activeIdx = Math.min(words.length - 1, Math.max(0, Math.floor((vt / Math.max(0.1, shot.duration - 1.2)) * words.length)));
+      }
+
+      const maxFadeEnd = shot.isFinal ? (shot.duration - 4.8) : (shot.duration - 0.35);
+      const fadeIn = Math.min(1, (vt + 0.25) / 0.35);
+      const fadeOut = localT > maxFadeEnd - 0.45 ? Math.max(0, (maxFadeEnd - localT) / 0.45) : 1;
+      const alpha = Math.min(fadeIn, fadeOut);
+      if (alpha <= 0.01) return;
+
+      // Chunk cleanly into 10-word widescreen subtitle lines
+      const chunkSize = 10;
+      const cs = Math.floor(activeIdx / chunkSize) * chunkSize;
+      const chunk = words.slice(cs, cs + chunkSize);
+
+      c.save();
+      c.globalAlpha = alpha;
+      const cy = 968;
+      // Soft dark lower-third scrim for documentary legibility
+      const bg = c.createLinearGradient(0, H - 220, 0, H);
+      bg.addColorStop(0, 'rgba(0,0,0,0)');
+      bg.addColorStop(0.55, 'rgba(0,0,0,0.52)');
+      bg.addColorStop(1, 'rgba(0,0,0,0.72)');
+      c.fillStyle = bg;
+      c.fillRect(0, H - 220, W, 220);
+
+      c.font = '600 36px Georgia, "Times New Roman", serif';
+      c.textBaseline = 'middle';
+      const gap = 12;
+
+      const widths = chunk.map((w) => c.measureText(w).width);
+      const tot = widths.reduce((a, b) => a + b, 0) + gap * (chunk.length - 1);
+      const sc = tot > 1580 ? 1580 / tot : 1;
+
+      c.save();
+      c.translate(W / 2, cy);
+      c.scale(sc, sc);
+      let cx = -tot / 2;
+      chunk.forEach((word, i) => {
+        const isAct = (cs + i) === activeIdx;
+        c.save();
+        c.translate(cx + widths[i] / 2, 0);
+        c.textAlign = 'center';
+        c.shadowColor = 'rgba(0,0,0,0.95)';
+        c.shadowBlur = 12;
+        c.shadowOffsetY = 3;
+        c.fillStyle = isAct ? '#F8D46B' : 'rgba(248,250,252,0.94)';
+        c.fillText(word, 0, 0);
+        c.restore();
+        cx += widths[i] + gap;
+      });
+      c.restore();
+      c.restore();
+    }
+
+    function drawFinalTitleCard(c, localT, dur) {
+      // Smooth blackout transition beginning at localT = 4.6s through 10.0s
+      if (localT < 4.4) return;
+      const blackP = Math.min(1, Math.max(0, (localT - 4.4) / 2.2));
+      const textIn = Math.min(1, Math.max(0, (localT - 5.1) / 1.15));
+      const fadeOutEnd = localT > dur - 0.85 ? Math.max(0, (dur - localT) / 0.85) : 1;
+
+      // Fade background to deep obsidian black
+      c.save();
+      c.fillStyle = `rgba(0,0,0,${(blackP * 0.94).toFixed(3)})`;
+      c.fillRect(0, 0, W, H);
+      c.restore();
+
+      const ta = textIn * fadeOutEnd;
+      if (ta <= 0.01) return;
+
+      c.save();
+      c.globalAlpha = ta;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+
+      const grow = Math.min(1, Math.max(0, (localT - 5.1) / 3.8));
+      const ruleW = 280 + grow * 160;
+      const rg = c.createLinearGradient(W / 2 - ruleW, 0, W / 2 + ruleW, 0);
+      rg.addColorStop(0, 'rgba(234,179,8,0)');
+      rg.addColorStop(0.5, 'rgba(248,214,109,0.92)');
+      rg.addColorStop(1, 'rgba(234,179,8,0)');
+      c.fillStyle = rg;
+      c.fillRect(W / 2 - ruleW, H / 2 - 122, ruleW * 2, 2.5);
+      c.fillRect(W / 2 - ruleW, H / 2 + 114, ruleW * 2, 2.5);
+
+      // Subtle warm golden aura behind title (full-canvas so zero hard rect edges!)
+      const aura = c.createRadialGradient(W / 2, H / 2 - 4, 30, W / 2, H / 2 - 4, 520);
+      aura.addColorStop(0, 'rgba(234,179,8,0.16)');
+      aura.addColorStop(0.55, 'rgba(234,179,8,0.05)');
+      aura.addColorStop(1, 'rgba(234,179,8,0)');
+      c.fillStyle = aura;
+      c.fillRect(0, 0, W, H);
+
+      // Two-line epic serif golden headline
+      const drawSpacedLine = (str, y, size, track) => {
+        c.font = `700 ${size}px Georgia, "Times New Roman", serif`;
+        const chars = str.split('');
+        const cw = chars.map((ch) => c.measureText(ch).width);
+        const tot = cw.reduce((a, b) => a + b, 0) + track * (chars.length - 1);
+        const sc = tot > 1640 ? 1640 / tot : 1;
+        c.save();
+        c.translate(W / 2, y);
+        c.scale(sc, sc);
+        c.shadowColor = 'rgba(234, 179, 8, 0.42)';
+        c.shadowBlur = 32;
+        const grad = c.createLinearGradient(0, -size * 0.55, 0, size * 0.55);
+        grad.addColorStop(0, '#FFF0B3');
+        grad.addColorStop(0.5, '#F5CA59');
+        grad.addColorStop(1, '#B8860B');
+        c.fillStyle = grad;
+        let x = -tot / 2;
+        chars.forEach((ch, i) => {
+          c.fillText(ch, x + cw[i] / 2, 0);
+          x += cw[i] + track;
+        });
+        c.restore();
+      };
+
+      const tr = 6 + grow * 3.5;
+      drawSpacedLine('WHAT REALLY HAPPENED', H / 2 - 46, 56, tr);
+      drawSpacedLine('TO THE MARY CELESTE?', H / 2 + 38, 72, tr + 1);
+
+      c.shadowBlur = 10;
+      c.shadowColor = 'rgba(0,0,0,0.9)';
+      c.font = '600 21px sans-serif';
+      c.fillStyle = 'rgba(226,232,240,0.72)';
+      c.fillText('1872  ·  UNSOLVED MARITIME MYSTERY', W / 2, H / 2 + 162);
+
+      c.font = '600 18px sans-serif';
+      c.fillStyle = 'rgba(248,212,107,0.76)';
+      c.fillText('LifeTales3D  ·  @LifeTales3D-v6n', W / 2, H / 2 + 206);
+      c.restore();
+    }
+
+    function drawWatermark(c, alpha = 0.62) {
+      if (!logoImg) return;
+      c.save();
+      c.globalAlpha = alpha;
+      c.drawImage(logoImg, W - 210, 44, 42, 42);
+      c.font = '700 19px sans-serif';
+      c.fillStyle = 'rgba(248,214,109,0.94)';
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      c.shadowColor = 'rgba(0,0,0,0.9)';
+      c.shadowBlur = 8;
+      c.fillText('LifeTales3D', W - 158, 65);
+      c.restore();
+    }
+
+    function getVintageFilter(shot, localT) {
+      if (shot.fx !== 'aerial_vintage') return null;
+      const p = Math.max(0, Math.min(1, localT / Math.max(0.1, shot.duration)));
+      if (p <= 0.34) return null;
+      const vp = Math.min(1, (p - 0.34) / 0.48);
+      const sep = (vp * 0.88).toFixed(2);
+      const con = (1 + vp * 0.14).toFixed(2);
+      const bri = (1 - vp * 0.08).toFixed(2);
+      return `sepia(${sep}) contrast(${con}) brightness(${bri})`;
+    }
+
+    function renderFrame(t) {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, H);
+
+      let acc = 0, idx = 0, localT = 0;
+      for (let i = 0; i < shots.length; i++) {
+        if (t < acc + shots[i].duration || i === shots.length - 1) {
+          idx = i;
+          localT = Math.max(0, Math.min(shots[i].duration, t - acc));
+          break;
+        }
+        acc += shots[i].duration;
+      }
+
+      const shot = shots[idx];
+      const p = localT / Math.max(0.1, shot.duration);
+      const xfade = 1.05;
+
+      if (idx > 0 && localT < xfade) {
+        const prev = shots[idx - 1];
+        const prevP = Math.min(1, (prev.duration + localT) / Math.max(0.1, prev.duration));
+        const pf = getVintageFilter(prev, prev.duration);
+        drawCoverImage(ctx, images[prev.imgKey], prev.motion, prevP, 1.0, t, { filter: pf });
+        drawAtmosphere(ctx, prev.fx, t, prev.duration, prev.duration, 1.0 - localT / xfade);
+        const cf = getVintageFilter(shot, localT);
+        drawCoverImage(ctx, images[shot.imgKey], shot.motion, p, localT / xfade, t, { filter: cf });
+        drawAtmosphere(ctx, shot.fx, t, localT, shot.duration, localT / xfade);
+      } else {
+        const cf = getVintageFilter(shot, localT);
+        drawCoverImage(ctx, images[shot.imgKey], shot.motion, p, 1.0, t, { filter: cf });
+        drawAtmosphere(ctx, shot.fx, t, localT, shot.duration, 1.0);
+      }
+
+      // Soft cinema edge vignette
+      const vig = ctx.createRadialGradient(W / 2, H / 2, 540, W / 2, H / 2, 1240);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.48)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+
+      // Opening fade from black
+      if (t < 1.25) {
+        ctx.fillStyle = `rgba(0,0,0,${(1 - t / 1.25).toFixed(3)})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // Opening subtle title stamp on Scene 1 (fades gently at 3.2..7.5s? No, top-left doc tag works nicely!)
+      drawLocationTag(ctx, shot.tag, localT, shot.duration);
+      drawSubtitles(ctx, shot, localT);
+
+      if (shot.isFinal) {
+        drawFinalTitleCard(ctx, localT, shot.duration);
+        if (localT < 5.2) drawWatermark(ctx, 0.58 * (1 - Math.max(0, (localT - 4.4) / 0.8)));
+      } else {
+        drawWatermark(ctx, 0.62);
+      }
+
+      // Final 0.7s fade strictly to pure black at 90.00s
+      const totalDur = shots.reduce((a, s) => a + s.duration, 0);
+      if (t > totalDur - 0.7) {
+        ctx.fillStyle = `rgba(0,0,0,${Math.min(1, (t - (totalDur - 0.7)) / 0.7).toFixed(3)})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+      ctx.restore();
+    }
+
+    function renderThumbnail() {
+      ctx.save();
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+      ctx.fillStyle = '#020810';
+      ctx.fillRect(0, 0, W, H);
+
+      // Moody high-contrast hero: Mary Celeste ghost ship in fog shifted right
+      if (images.s1) {
+        drawCoverImage(ctx, images.s1, 'zoomIn', 0.15, 1.0, 0, { filter: 'contrast(1.12) brightness(0.92) saturate(0.88)' });
+      }
+      // Subtle atmospheric dark gradient left-to-right for bold YouTube headline legibility
+      const lg = ctx.createLinearGradient(0, 0, W * 0.72, 0);
+      lg.addColorStop(0, 'rgba(2,8,16,0.92)');
+      lg.addColorStop(0.55, 'rgba(2,10,20,0.62)');
+      lg.addColorStop(1, 'rgba(2,10,20,0.08)');
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, 0, W, H);
+
+      const bot = ctx.createLinearGradient(0, H * 0.65, 0, H);
+      bot.addColorStop(0, 'rgba(0,0,0,0)');
+      bot.addColorStop(1, 'rgba(0,0,0,0.65)');
+      ctx.fillStyle = bot;
+      ctx.fillRect(0, H * 0.65, W, H * 0.35);
+
+      drawFogBanks(ctx, 1.2, 0.75);
+
+      // Gold accent eyebrow pill
+      ctx.fillStyle = '#EAB308';
+      ctx.fillRect(88, 250, 12, 42);
+      ctx.font = '800 32px sans-serif';
+      ctx.fillStyle = '#F8D46B';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('1872 MARITIME MYSTERY', 118, 271);
+
+      // Massive stacked title
+      ctx.shadowColor = 'rgba(0,0,0,0.95)';
+      ctx.shadowBlur = 28;
+      ctx.font = '900 132px Georgia, "Times New Roman", serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText('THE MARY', 84, 415);
+      ctx.fillStyle = '#F8D46B';
+      ctx.fillText('CELESTE', 84, 558);
+
+      // Divider rule
+      const rg = ctx.createLinearGradient(88, 0, 760, 0);
+      rg.addColorStop(0, '#F8D46B');
+      rg.addColorStop(1, 'rgba(248,212,107,0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(88, 636, 680, 5);
+
+      ctx.font = '800 50px "Arial Black", sans-serif';
+      ctx.fillStyle = '#F1F5F9';
+      ctx.fillText('10 VANISHED.', 86, 718);
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillText('ZERO CLUES.', 86, 786);
+
+      ctx.shadowBlur = 10;
+      if (logoImg) {
+        ctx.drawImage(logoImg, 88, 922, 62, 62);
+        ctx.font = '700 28px sans-serif';
+        ctx.fillStyle = '#F8D46B';
+        ctx.fillText('LifeTales3D', 166, 954);
+      }
+      ctx.restore();
+      return canvas.toDataURL('image/png');
+    }
+
+    window.__CINEMA__ = {
+      setShots: (s) => { shots = s; },
+      loadImage: (key, url) => new Promise((res) => {
+        const im = new Image();
+        im.onload = () => { images[key] = im; res(true); };
+        im.onerror = () => res(false);
+        im.src = url;
+      }),
+      loadLogo: (url) => new Promise((res) => {
+        const im = new Image();
+        im.onload = () => { logoImg = im; res(true); };
+        im.onerror = () => res(false);
+        im.src = url;
+      }),
+      setSize: (w, h) => { canvas.width = w; canvas.height = h; },
+      renderFrameToDataUrl: (t, q = 0.90) => { renderFrame(t); return canvas.toDataURL('image/jpeg', q); },
+      renderThumbnailDataUrl: () => renderThumbnail()
+    };
+  })();
+  </script>
+</body>
+</html>
